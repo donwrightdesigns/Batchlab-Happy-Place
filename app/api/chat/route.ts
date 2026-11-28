@@ -1,6 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 
+import { DEFAULT_PROMPT_INJECTIONS } from "@/lib/prompts";
+
 const genAI = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || "",
   httpOptions: {
@@ -12,7 +14,7 @@ const genAI = new GoogleGenAI({
 
 export async function POST(req: NextRequest) {
   try {
-    const { messages, uploadedImages } = await req.json();
+    const { messages, uploadedImages, systemPrompt } = await req.json();
 
     if (!process.env.GEMINI_API_KEY) {
       return NextResponse.json({ error: "GEMINI_API_KEY not configured on server" }, { status: 500 });
@@ -22,13 +24,17 @@ export async function POST(req: NextRequest) {
       ? `Uploaded images: ${uploadedImages.map((img: any) => img.name).join(', ')}.`
       : 'No images uploaded yet.';
 
-    const systemInstruction = `You are a professional photography and image processing consultant. You help users decide how to enhance and edit their photos across diverse photographic styles. 
-    ${imageContext}
-    Be professional, helpful, and concise.
-    If the user asks to enhance, beautify, or change settings, provide clear advice and suggest specific prompt enhancements.`;
+    const baseInstruction =
+      typeof systemPrompt === 'string'
+        ? systemPrompt.trim()
+        : DEFAULT_PROMPT_INJECTIONS.chatSystemPrompt;
+
+    const systemInstruction = baseInstruction
+      ? `${baseInstruction}\n\n${imageContext}`
+      : imageContext;
 
     const chat = genAI.chats.create({
-      model: "gemini-3.7-flash",
+      model: "gemini-3.8-flash",
       config: { systemInstruction }
     });
 

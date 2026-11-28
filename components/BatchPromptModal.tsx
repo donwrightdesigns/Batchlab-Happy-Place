@@ -41,98 +41,74 @@ interface BatchPromptModalProps {
   characterContextCount?: number;
   characterContextEnabled?: boolean;
   onOpenCharacterDrawer?: () => void;
+  parsePromptsSystemPrompt?: string;
 }
 
-const SAMPLE_DOCUMENT = `TAD CRAIG: 20 FUNNY INSTAGRAM SLIDES FOR AI GENERATION
-
-Brand Voice: Broker | Auctioneer | Helluvaguy. Anti-Zestimate. 110% Hustle.
-Instructions: Copy the "Visual Prompt" into your AI image generator (Gemini Flash). Add the "Text Overlay" to the resulting image.
-
-CONCEPT 1: "SHELBYVILLE ESTATES" (The Blazer & The Dogs)
-
-Slide 1: The Dog Inspection
-Visual Prompt: A cinematic photo of two Golden Retrievers sitting on the hood of a vintage 1970s bright orange Chevy Blazer. One dog is wearing a yellow construction hard hat and looking closely at a blueprint. The truck is parked in the driveway of a massive luxury brick estate in Tennessee at sunset.
-Text Overlay: "My GC says the bones are good. My dogs say the yard is huge."
-
-Slide 2: The Trifecta Juggling Act
-Visual Prompt: A ruggedly handsome man in his 50s with a beard, wearing a vest and ballcap, leaning against a vintage orange Chevy Blazer. He is casually tossing three items in the air: a wooden auctioneer's gavel, a real estate "SOLD" sign, and a contractor's hammer. High-end luxury house in the background.
-Text Overlay: "Broker. Auctioneer. Contractor. (I also do children's birthday parties.)"
-
-Slide 3: Mud on the Concrete
-Visual Prompt: A pristine, multi-million dollar luxury mansion with a stark white concrete driveway. Parked dead center is a vintage 1970s orange Chevy Blazer covered in thick, wet, red Tennessee clay mud. Two happy dogs are looking out the back.
-Text Overlay: "We clean up nice. But we never forget where the dirt is."
-
-Slide 4: The Zestimate Guard Dogs
-Visual Prompt: Two Golden Retrievers sitting fiercely on the hood of a vintage orange Chevy Blazer. They are aggressively barking at a glowing blue, holographic floating robot that has the word "ALGORITHM" written on it.
-Text Overlay: "The only algorithm my team trusts is the one that tells us when it's dinner time."
-
-Slide 5: The Over-Delivering Chauffeur
-Visual Prompt: An interior shot looking over the steering wheel of a vintage orange Chevy Blazer. The driver is wearing driving gloves. In the passenger seat is a completely shocked tech-bro looking at a real estate contract. Outside the windshield is a beautiful Tennessee estate.
-Text Overlay: "Your agent drives you to the showing. I tell you how much it'll cost to fix the roof before we park."
-
-Slide 6: The "Apples to Apples" CMA
-Visual Prompt: A man in a vest and boots standing next to an orange Chevy Blazer. He is holding a literal apple in one hand, and a highly detailed architectural model of a house in the other, looking at the camera with a deadpan expression.
-Text Overlay: "Real Estate is unique. You can't comp a custom estate to a tract home. That's apples to... whatever Zillow is doing."
-
-Slide 7: High Speed Negotiation
-Visual Prompt: A vintage orange Chevy Blazer doing a massive, smokey burnout in the driveway of a luxury estate. A real estate "FOR SALE" sign is flying through the air, instantly transforming into a "SOLD" sign.
-Text Overlay: "The market changes by the minute. We move by the second."
-
-CONCEPT 2: "HOME & ADVENTURE" (The Dirt Road Action)
-
-Slide 8: The 110% Approach
-Visual Prompt: An action-packed panning shot of a bright orange 1972 Chevy Blazer catching a foot of air over a dirt hill on a rural Tennessee farm. Mud is flying everywhere. Two dogs in the back seat are wearing aviator goggles and their ears are flapping in the wind.
-Text Overlay: "How I approach real estate: 110% and full speed ahead."
-
-Slide 9: The Literal Perc Test
-Visual Prompt: A man in a nice button-down shirt, vest, and ballcap is standing waist-deep in a muddy Tennessee creek, giving a thumbs up to the camera. His orange Chevy Blazer is parked on the grassy bank behind him.
-Text Overlay: "Your agent Googled 'Flood Zone.' I just waded through it."
-
-Slide 10: Outrunning the Market
-Visual Prompt: A bright orange Chevy Blazer speeding down a gravel country road, leaving a massive dust trail. In the rearview mirror, you can see a terrifying, cartoonish storm cloud labeled "INTEREST RATES."
-Text Overlay: "Real estate moves fast. The Orange Thunder moves faster."
-
-Slide 11: The GPS Fail
-Visual Prompt: A close up of a smartphone GPS screen displaying the words "RECALCULATING... YOU ARE LOST." In the background, out of focus, an orange Chevy Blazer is effortlessly driving through a dense, pathless Tennessee forest.
-Text Overlay: "I don't need a pin drop. I know every fence row in Bedford County."
-
-Slide 12: The Fly Fishing Closer
-Visual Prompt: A man standing in a river casting a fly-fishing rod. Instead of a fly on the end of the line, there is a miniature real estate "SOLD" sign. An orange Chevy Blazer is parked on the riverbank.
-Text Overlay: "Patience for the strike. Speed for the close."
-
-Slide 13: The Off-Road Office
-Visual Prompt: The tailgate of an orange Chevy Blazer is down. On the tailgate is a laptop, a cup of coffee, a contractor's hardhat, and an auctioneer's gavel. A vast, 50-acre farm stretches out in the background under a sunrise.
-Text Overlay: "Corner offices are overrated. I prefer 50 acres and a tailgate."
-
-Slide 14: The Fence Line Tightrope
-Visual Prompt: A man in boots and a vest is literally balancing and walking along the top wire of a barbed-wire fence line like a circus tightrope walker. He is holding a clipboard.
-Text Overlay: "Your out-of-town agent doesn't know where the property line is. I'm currently standing on it."
-
-CONCEPT 3: "SHELBYVILLE REALTY" (Heritage & Auctions)
-
-Slide 15: The Gavel Drop
-Visual Prompt: A dramatic, low-angle shot of a man slamming a wooden auctioneer's gavel down onto the hood of an orange Chevy Blazer. The impact is causing a shockwave that is blowing the leaves off the surrounding trees.
-Text Overlay: "Most realtors wait for a buyer. I make them compete."
-
-Slide 16: The 50-Year Stare Down
-Visual Prompt: A split screen. On the left, a grainy, vintage 1973 photo of a man leaning on a wooden Craig & Wheeler real estate sign. On the right, a modern, ultra-high-definition photo of a man in 2024 leaning on the exact same sign.
-Text Overlay: "Zillow launched in 2006. We’ve been putting signs in this dirt since 1973."
-
-Slide 17: Auctioneer Energy
-Visual Prompt: A man standing on top of a giant round hay bale in the middle of a green pasture. He holds a microphone and is speaking so fast and with so much energy that the hay bale is literally catching on fire.
-Text Overlay: "Auctioneer energy: It’s not just a chant, it’s a strategy."
-
-Slide 18: Burying the Algorithm
-Visual Prompt: A man in boots leaning on a shovel next to an orange Chevy Blazer. At his feet is a freshly dug hole. Inside the hole is a computer monitor displaying a "Zestimate."
-Text Overlay: "Algorithms belong on the internet. Not in your topsoil."
-
-Slide 19: The 1973 Time Machine
-Visual Prompt: A magical, glowing 1970s orange Chevy Blazer parked in front of the historic Craig & Wheeler Realty office on Cannon Blvd. A neon sign in the window says "Est. 1973".
-Text Overlay: "Four generations of local deal-flow. You can't download that from an app."
-
-Slide 20: The Ultimate SOLD Board
-Visual Prompt: A colossal, 50-foot tall wooden "SOLD" board standing in the middle of a Tennessee pasture, requiring construction scaffolding. A man in a vest is climbing a ladder to stick a tiny "SOLD" sticker at the very top. The orange Blazer is parked at the bottom.
-Text Overlay: "The SOLD board doesn't lie. And neither do I. Let's add yours."`;
+const SAMPLE_DOCUMENT = `CONCEPT 1: "BEHIND THE GLASS" (Rain, Silhouettes & Anticipation)
+Slide 1: The Approach
+Visual Prompt: Editorial photograph shot from outside a dimly lit apartment window at night during light rain, water droplets and streaks blurring the glass. Inside, the soft, warm amber silhouette of a person walking past in a tailored robe, shallow depth of field, cinematic film grain, 35mm lens, moody and mysterious.
+Text Overlay: "The best part of the night happens before anyone says a word."
+Slide 2: The Touch on Glass
+Visual Prompt: Close-up through rain-beaded window glass at night, a single hand pressed gently against the warm interior pane, condensation forming around the fingertips, backlit by a warm tungsten lamp out of focus in the background, high contrast, intimate and atmospheric.
+Text Overlay: "You don't need to see everything to feel the heat."
+Slide 3: The Shadow Play
+Visual Prompt: Low-key interior shot of sheer white curtains billowing slightly near an open window at dusk, casting long, dramatic venetian-blind shadows across a bare wooden floor and the lower hem of an oversized trench coat, warm golden hour light, editorial fashion photography.
+Text Overlay: "A little mystery beats an open book every single time."
+Slide 4: The Invitation
+Visual Prompt: Over-the-shoulder perspective from a shadowy hallway looking toward a partially open bedroom door, warm amber light spilling through the gap, catching the edge of a silk sleeve and a relaxed hand resting on the doorframe, deep shadows, cinematic suspense.
+Text Overlay: "Stop swiping on strangers. Start wondering what's behind the door."
+CONCEPT 2: "THE MORNING AFTER" (Unmade Linen & Golden Light)
+Slide 5: The Golden Sliver
+Visual Prompt: Dramatic chiaroscuro photograph of a rumpled heavy linen bedsheet in early morning sunlight, a single bright beam of golden light cutting across the deep folds of fabric while the rest of the room falls into rich shadow, 85mm macro detail, sensual and serene.
+Text Overlay: "Imagination fills in the blanks way better than a camera ever could."
+Slide 6: The Collarbone & Light
+Visual Prompt: Tight editorial crop focusing on a person's neck, collarbone, and shoulder draped loosely in an oversized white button-down shirt, crisp morning window light grazing the skin and fabric texture, face cropped out of frame, soft film grain, natural tones.
+Text Overlay: "What you leave covered is always more interesting than what you show."
+Slide 7: The Coffee & Steam
+Visual Prompt: Moody close-up on a bedside table at dawn, two ceramic espresso cups with delicate wisps of steam rising into a shaft of sunlight, a tangle of soft cashmere blanket and a wristwatch resting beside them, shallow depth of field, intimate lifestyle photography.
+Text Overlay: "Chemistry isn't loud. It's the quiet at 7 AM."
+Slide 8: The Stretch
+Visual Prompt: Wide cinematic shot from the foot of a sunlit bed, capturing only the shadowed silhouette of someone stretching beneath tangled white duvet covers against a bright sheer-curtained window, high-key highlights with deep moody shadows, 35mm analog aesthetic.
+Text Overlay: "Find someone worth staying in bed for."
+CONCEPT 3: "MIDNIGHT LOUNGE" (Velvet, Shadows & Unspoken Tension)
+Slide 9: The Glance Across the Room
+Visual Prompt: Cinematic noir-inspired photograph in a dimly lit cocktail lounge, bokeh of warm amber candles in the foreground, sharp focus on the lower half of a person's face smiling subtly over the rim of a crystal coupe glass, wearing a dark velvet blazer, moody rim lighting.
+Text Overlay: "Eye contact across a dark room hits harder than any bio."
+Slide 10: The Hand on the Table
+Visual Prompt: Close-up of a dark polished wood table at night, a single warm spotlight illuminating two hands resting inches apart near a candle, one wearing a sleek silver ring, subtle tension in the fingers, rich shadows, shallow depth of field, 50mm lens.
+Text Overlay: "The two inches before you touch are the loudest part of the date."
+Slide 11: The Walk Away
+Visual Prompt: Moody rear three-quarter view following a person walking down a dimly lit vintage hotel corridor, warm wall sconces casting a crisp kicker light along the edge of a tailored trench coat and dark hair, motion blur, cinematic film still aesthetic.
+Text Overlay: "Leave them guessing. Let them follow."
+Slide 12: The Key & Door
+Visual Prompt: Tight detail shot of a vintage brass hotel key turning in a dark wood door lock, warm hallway light catching the curve of a wrist and the cuff of a silk shirt, deep surrounding shadows, suggestive and mysterious, 35mm Kodak Portra 400 look.
+Text Overlay: "Dating for people who appreciate the build-up."
+CONCEPT 4: "THE ART OF UNDRESSING" (Silk, Buttons & Negative Space)
+Slide 13: The Unbuttoning
+Visual Prompt: High-fashion editorial close-up of hands slowly unbuttoning the cuff of a crisp dark dress shirt, dramatic side lighting emphasizing the weave of the fabric and subtle skin texture, dark moody background, sharp focus, 85mm portrait lens.
+Text Overlay: "Slow down. Anticipation is the whole point."
+Slide 14: The Draped Fabric
+Visual Prompt: Artistic still-life portrait focusing on the curve of a back covered by a heavy, draped black silk evening gown, a single narrow strip of warm light tracing the spine and fabric folds while the rest dissolves into deep shadow, minimalist and provocative.
+Text Overlay: "Shadows do what filters never can."
+Slide 15: The Trench Coat Belt
+Visual Prompt: Tight mid-section crop of someone tying the belt of a classic beige gabardine trench coat in a dimly lit entryway, dramatic rim light outlining the silhouette, face out of frame, high-contrast black-and-white editorial photography, rich grain.
+Text Overlay: "Nothing is more seductive than restraint."
+Slide 16: The Heels on the Floor
+Visual Prompt: Low-angle cinematic shot of a dark hardwood floor near a doorway, a pair of elegant heeled shoes kicked off casually beside a fallen silk scarf, warm light spilling from an adjacent room across the floorboards, storytelling through absence.
+Text Overlay: "The best stories don't need captions."
+CONCEPT 5: "IN FROM THE COLD" (Rain, Firelight & Closeness)
+Slide 17: The Shared Umbrella
+Visual Prompt: Cinematic street photography at dusk in the rain, shot from behind two people standing close together under a single black umbrella, cool blue twilight rain contrasting with warm golden streetlight reflections on wet cobblestones, shallow depth of field.
+Text Overlay: "Sometimes all it takes is one excuse to stand closer."
+Slide 18: The Fireplace Glow
+Visual Prompt: Cozy low-key interior shot beside a crackling fireplace, warm orange firelight flickering across two pairs of wool-socked feet resting near each other on a textured rug, soft shadows, intimate and inviting atmosphere.
+Text Overlay: "Real attraction doesn't need to shout for attention."
+Slide 19: The Wine Pour
+Visual Prompt: Macro close-up of red wine being poured into a crystal glass in a dark room, backlit by warm candlelight so the liquid glows deep ruby, a shadowy silhouette of two people leaning close together out of focus in the background, cinematic mood.
+Text Overlay: "Pour a glass. Turn down the lights. Let your mind wander."
+Slide 20: The Whisper
+Visual Prompt: Tight silhouette profile of two heads leaning close together in near-darkness, a soft warm rim light outlining the bridge of a nose, lips parted slightly as if whispering, and the curve of a jaw, deep mystery, analog 35mm film aesthetic.
+Text Overlay: "Your imagination is the sexiest thing on your phone. Join us`;
 
 export const BatchPromptModal: React.FC<BatchPromptModalProps> = ({
   isOpen,
@@ -141,7 +117,8 @@ export const BatchPromptModal: React.FC<BatchPromptModalProps> = ({
   defaultConcurrency = 3,
   characterContextCount = 0,
   characterContextEnabled = false,
-  onOpenCharacterDrawer
+  onOpenCharacterDrawer,
+  parsePromptsSystemPrompt
 }) => {
   const [rawText, setRawText] = useState('');
   const [isParsing, setIsParsing] = useState(false);
@@ -172,7 +149,8 @@ export const BatchPromptModal: React.FC<BatchPromptModalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: rawText,
-          defaultAspectRatio: globalAspectRatio
+          defaultAspectRatio: globalAspectRatio,
+          systemInstruction: parsePromptsSystemPrompt
         })
       });
 

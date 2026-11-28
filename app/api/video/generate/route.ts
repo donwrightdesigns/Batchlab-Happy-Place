@@ -1,7 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
-import { generateSpicyVideo } from "@/lib/spicy";
+import { generateSpicyVideo } from "@/lib/spicy-server";
 import { generatePVideo } from "@/lib/pvideo";
+import { normalizeStudioDomain } from "@/lib/gemini";
+import { applyPromptTemplate, pickInjection } from "@/lib/prompts";
 
 const ai = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || "",
@@ -23,37 +25,51 @@ export async function POST(req: NextRequest) {
       videoModel = 'omni',
       choreography,
       referenceAnchor,
-      domain = 'arch'
+      domain = 'interior',
+      spicyApiKey,
+      promptInjections
     } = await req.json();
 
-    if (!process.env.GEMINI_API_KEY && !process.env.P_VIDEO_API_KEY) {
+    if (!process.env.GEMINI_API_KEY && !process.env.P_VIDEO_API_KEY && !spicyApiKey) {
       return NextResponse.json({ error: "No video API keys configured on server" }, { status: 500 });
     }
 
+    const normalizedDomain = normalizeStudioDomain(domain);
+    const isBlankSlate = normalizedDomain === 'none';
+
     // Build enriched cinematographic motion prompt based strictly on domain
-    let motionPrompt = prompt;
+    let motionPrompt = (prompt || '').trim();
     if (!motionPrompt) {
-      if (domain === 'portrait') {
-        motionPrompt = "High-end studio portrait cinematography with natural subject motion, micro-expressions, and authentic lighting.";
-      } else if (domain === 'universal') {
-        motionPrompt = "Professional commercial cinematography with crisp clarity, balanced dynamic range, and authentic physics.";
+      if (normalizedDomain === 'portrait') {
+        motionPrompt = pickInjection(promptInjections, 'videoFallbackPortrait');
+      } else if (normalizedDomain === 'exterior') {
+        motionPrompt = pickInjection(promptInjections, 'videoFallbackExterior');
+      } else if (normalizedDomain === 'none') {
+        motionPrompt = pickInjection(promptInjections, 'videoFallbackNone');
       } else {
-        motionPrompt = "Architectural cinematography showcasing structural geometry, light, and natural movement.";
+        motionPrompt = pickInjection(promptInjections, 'videoFallbackInterior');
       }
     }
 
     if (choreography) {
-      if (domain === 'portrait') {
-        motionPrompt += ` Motion Choreography: ${choreography}. Preserve subject facial identity, eye catchlights, natural skin textures, and hair definition.`;
-      } else if (domain === 'universal') {
-        motionPrompt += ` Camera Motion Choreography: ${choreography}. Preserve natural textures and realistic motion physics.`;
-      } else {
-        motionPrompt += ` Camera Motion Choreography: ${choreography}. Preserve architectural verticals, realistic lighting reflections, and material physics.`;
+      const choreoKey =
+        normalizedDomain === 'portrait'
+          ? 'videoChoreographyPortrait'
+          : normalizedDomain === 'exterior'
+            ? 'videoChoreographyExterior'
+            : normalizedDomain === 'none'
+              ? 'videoChoreographyNone'
+              : 'videoChoreographyInterior';
+      const choreoLine = applyPromptTemplate(pickInjection(promptInjections, choreoKey), {
+        choreography
+      }).trim();
+      if (choreoLine) {
+        motionPrompt = motionPrompt ? `${motionPrompt} ${choreoLine}` : choreoLine;
       }
     }
 
-    // 1. Try P-Video Turbo Engine if pvid is selected
-    if (videoModel === 'pvid') {
+    // 1. Try P-Video Turbo Engine if pvid or p-video is selected
+    if (videoModel === 'pvid' || videoModel === 'p-video' || videoModel.includes('p-video')) {
       const pvidRes = await generatePVideo({
         prompt: motionPrompt,
         base64Data,
@@ -94,7 +110,10 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Try SpicyAPI if H3, Seeddance, or WAN 3.0 is selected
-    if (videoModel === 'h3' || videoModel === 'seed' || videoModel === 'wan3') {
+    const isSpicy = videoModel === 'h3' || videoModel === 'seed' || videoModel === 'wan3' ||
+      videoModel.includes('minimax') || videoModel.includes('seedance') || videoModel.includes('wan');
+
+    if (isSpicy) {
       const spicyRes = await generateSpicyVideo({
         prompt: motionPrompt,
         base64Data,
@@ -103,8 +122,16 @@ export async function POST(req: NextRequest) {
         aspectRatio,
         resolution,
         choreographySnippet: choreography,
-        referenceAnchorBase64: referenceAnchor?.base64
+        referenceAnchorBase64: referenceAnchor?.base64,
+        customApiKey: spicyApiKey
       });
+
+      if (spicyRes.base64) {
+        return NextResponse.json({
+          base64: spicyRes.base64,
+          modelUsed: spicyRes.modelUsed
+        });
+      }
 
       if (spicyRes.url) {
         // Fetch and convert URL to base64 for seamless client playback
@@ -127,6 +154,18 @@ export async function POST(req: NextRequest) {
           });
         }
       }
+
+      const status =
+        spicyRes.statusCode === 401 ||
+        spicyRes.statusCode === 402 ||
+        spicyRes.statusCode === 403 ||
+        spicyRes.statusCode === 429 ||
+        (spicyRes.statusCode && spicyRes.statusCode >= 500)
+          ? spicyRes.statusCode
+          : 400;
+      return NextResponse.json({
+        error: `SpicyAPI Video (${videoModel}) error: ${spicyRes.error || 'Unknown error'}`
+      }, { status });
     }
 
     // 2. Official Gemini Omni 1.1 Native Video Generation via Interactions API
@@ -148,7 +187,13 @@ export async function POST(req: NextRequest) {
         mime_type: referenceAnchor.mimeType || "image/jpeg",
         data: referenceAnchor.base64.includes(",") ? referenceAnchor.base64.split(",")[1] : referenceAnchor.base64
       });
-      motionPrompt = `[Multi-Reference Anchor: Maintain material & subject identity from reference image]. ${motionPrompt}`;
+      const anchorPrefix =
+        isBlankSlate && typeof promptInjections?.videoReferenceAnchorPrefix !== 'string'
+          ? ''
+          : pickInjection(promptInjections, 'videoReferenceAnchorPrefix').trim();
+      if (anchorPrefix) {
+        motionPrompt = `${anchorPrefix} ${motionPrompt}`.trim();
+      }
     }
 
     inputParts.push({

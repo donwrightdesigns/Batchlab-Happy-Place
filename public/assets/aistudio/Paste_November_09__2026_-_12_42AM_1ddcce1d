@@ -1,0 +1,755 @@
+'use client';
+
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Key,
+  Sparkles,
+  Flame,
+  Zap,
+  Sun,
+  Check,
+  X,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  SlidersHorizontal,
+  Film,
+  Video,
+  Copy,
+  Terminal
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { DEFAULT_UNIVERSAL_PROMPT, GENRE_PRESETS } from '@/lib/prompts';
+import { Preset } from './IntelligencePanel';
+
+export interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialTab?: 'model' | 'key' | 'system' | 'engine';
+
+  // Stills Edit Model & Endpoint
+  selectedModel: string;
+  setSelectedModel: (m: string) => void;
+
+  // Video / Motion Model & Endpoint
+  veoModel?: string;
+  setVeoModel?: (m: string) => void;
+  videoAspectRatio?: '21:9' | '16:9' | '9:16' | string;
+  setVideoAspectRatio?: (ar: any) => void;
+  videoSize?: string;
+  setVideoSize?: (s: string) => void;
+  videoDuration?: number;
+  setVideoDuration?: (d: number) => void;
+
+  // Resolutions & Dimensions
+  resolution: string;
+  setResolution: (r: string) => void;
+  spicySize: string;
+  setSpicySize: (s: string) => void;
+  customWidth: number;
+  setCustomWidth: (w: number) => void;
+  customHeight: number;
+  setCustomHeight: (h: number) => void;
+
+  // Quality & Additional Specs
+  spicyQuality: string;
+  setSpicyQuality: (q: string) => void;
+  spicyModeration: string;
+  setSpicyModeration: (m: string) => void;
+  spicyBackground: string;
+  setSpicyBackground: (b: string) => void;
+  spicyOutputFormat: string;
+  setSpicyOutputFormat: (f: string) => void;
+
+  // Secret SpicyAPI Key
+  spicyApiKey: string;
+  onSaveKey: (key: string) => void;
+
+  // System Config
+  systemPrompt: string;
+  setSystemPrompt: (p: string) => void;
+  thinkingLevel: 'minimal' | 'high';
+  setThinkingLevel: (lvl: 'minimal' | 'high') => void;
+  concurrency: number;
+  setConcurrency: (c: number) => void;
+  priority: 'standard' | 'flex';
+  setPriority: (p: 'standard' | 'flex') => void;
+
+  // Presets
+  customPresets: Preset[];
+  onSavePreset: (name: string, prompt: string, sysPrompt?: string) => void;
+  onUpdatePreset: (id: string, name: string, prompt: string, sysPrompt?: string) => void;
+  onDeletePreset: (id: string) => void;
+  currentPrompt?: string;
+}
+
+export function SettingsModal({
+  isOpen,
+  onClose,
+  selectedModel,
+  setSelectedModel,
+  veoModel = 'minimax/h3/reference-to-video',
+  setVeoModel,
+  videoAspectRatio = '21:9',
+  setVideoAspectRatio,
+  videoSize = '768p',
+  setVideoSize,
+  videoDuration = 5,
+  setVideoDuration,
+  resolution,
+  setResolution,
+  setSpicySize,
+  setSpicyQuality,
+  spicyApiKey,
+  onSaveKey,
+  systemPrompt,
+  setSystemPrompt,
+  concurrency,
+  setConcurrency
+}: SettingsModalProps) {
+  const [keyValue, setKeyValue] = useState(spicyApiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [keySaved, setKeySaved] = useState(false);
+  const [promptRestored, setPromptRestored] = useState(false);
+  const [copiedMcp, setCopiedMcp] = useState(false);
+  const [showMcpSnippet, setShowMcpSnippet] = useState(false);
+
+  const [prevOpenState, setPrevOpenState] = useState({ isOpen, spicyApiKey });
+  if (prevOpenState.isOpen !== isOpen || prevOpenState.spicyApiKey !== spicyApiKey) {
+    setPrevOpenState({ isOpen, spicyApiKey });
+    if (isOpen) {
+      setKeyValue(spicyApiKey);
+      setKeySaved(false);
+    }
+  }
+
+  if (!isOpen) return null;
+
+  // 1. Text-to-Image (T2I Only) Endpoints
+  const isZImageT2I =
+    selectedModel === 'alibaba/z-image-spicy-pro/text-to-image' ||
+    selectedModel === 'alibaba/z-image-spicy-pro-t2i';
+
+  const isQwenT2I =
+    selectedModel === 'alibaba/qwen-image-2.1-turbo/text-to-image' ||
+    selectedModel === 'alibaba/qwen-image-3-pro-t2i-spicy' ||
+    selectedModel === 'qwenimage-2.1-turbo';
+
+  // 2. Image-to-Image (I2I — Edit Stills) Endpoints
+  const isSunburstI2I =
+    selectedModel === 'openai/gpt-image-2.5-sunburst/edit' ||
+    selectedModel === 'openai/gpt-image-2.5-sunburst-edit' ||
+    selectedModel === 'openai/gpt-image-2.5-flare-edit';
+
+  const isQwenEditI2I =
+    selectedModel === 'alibaba/qwen-image-2.1-turbo/edit' ||
+    selectedModel === 'alibaba/wan-2.7-image-i2i-spicy' ||
+    selectedModel === 'bytedance/seedream-5.0-pro-i2i-spicy';
+
+  const isStandardGemini =
+    selectedModel === 'gemini-3.1-flash-image' ||
+    selectedModel === 'gemini-3.1-flash-image-preview' ||
+    selectedModel === 'gemini-nano-banana-2.1';
+
+  const isDraftGemini = selectedModel === 'gemini-3.1-flash-lite-image';
+
+  // 3. Video Endpoints
+  const isMinimaxH3 =
+    veoModel === 'minimax/h3/reference-to-video' ||
+    veoModel === 'minimax/h3/image-to-video' ||
+    veoModel === 'minimax/minimax-h3-ref2v-spicy' ||
+    veoModel === 'minimax/minimax-h3-i2v-spicy';
+
+  const isSeedance25 =
+    veoModel === 'bytedance/seedance-2.5/image-to-video' ||
+    veoModel === 'bytedance/seedance-2.5/reference-to-video' ||
+    veoModel === 'bytedance/seedance-2.5-ref2v-spicy';
+
+  const isWan30 =
+    veoModel === 'alibaba/wan-3.0-prime/image-to-video' ||
+    veoModel === 'alibaba/wan-3.0-pro/image-to-video' ||
+    veoModel === 'alibaba/wan-2.7-i2v-spicy' ||
+    veoModel === 'alibaba/wan-3.0-i2v-spicy';
+
+  const isOmniVideo = veoModel.includes('omni') || veoModel.startsWith('veo-');
+  const isPVideo = veoModel === 'p-video' || veoModel.includes('p-video') || veoModel.includes('pruna');
+
+  const effectiveConcurrency = Math.min(20, Math.max(3, concurrency));
+
+  const handleSaveKey = () => {
+    onSaveKey(keyValue.trim());
+    setKeySaved(true);
+    setTimeout(() => setKeySaved(false), 1800);
+  };
+
+  const handleResetSystemPrompt = () => {
+    setSystemPrompt(DEFAULT_UNIVERSAL_PROMPT);
+    setPromptRestored(true);
+    setTimeout(() => setPromptRestored(false), 1800);
+  };
+
+  const mcpConfigJson = JSON.stringify(
+    {
+      spicyapi: {
+        command: "npx",
+        args: ["--yes", "--package=@spicyapi/mcp", "spicyapi-mcp"],
+        env: { SPICY_API_KEY: keyValue.trim() || "SPICY_API_KEY" }
+      }
+    },
+    null,
+    2
+  );
+
+  const handleCopyMcp = () => {
+    navigator.clipboard.writeText(mcpConfigJson);
+    setCopiedMcp(true);
+    setTimeout(() => setCopiedMcp(false), 1800);
+  };
+
+  return (
+    <AnimatePresence>
+      <div
+        className="fixed inset-0 z-[250] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md"
+        onClick={onClose}
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: 10 }}
+          transition={{ duration: 0.16 }}
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-2xl max-h-[90vh] bg-zinc-950 border border-white/15 rounded-3xl shadow-2xl flex flex-col overflow-hidden text-white"
+        >
+          {/* Header */}
+          <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between bg-zinc-900/40 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+              <span className="text-xs font-black uppercase tracking-widest text-white">
+                Config · SpicyAPI &amp; Gemini Pipeline
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-white/40 hover:text-white rounded-full hover:bg-white/5 transition-colors"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Unified Single-Page Body */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-5 custom-scrollbar">
+            {/* 1. TEXT 2 IMAGE ONLY (T2I) */}
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-amber-400" />
+                  <span>TEXT 2 IMAGE ONLY (T2I — GENERATE)</span>
+                </span>
+                <span className="text-[10px] font-mono italic text-white/45">
+                  SpicyAPI Unrestricted
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {/* z-image spicy pro */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('alibaba/z-image-spicy-pro/text-to-image');
+                    setResolution('1K');
+                    setSpicySize('1024x1024');
+                    setSpicyQuality('high');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isZImageT2I
+                      ? "bg-emerald-500/15 border-emerald-400 text-white shadow-lg shadow-emerald-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Zap className={cn("w-3 h-3 shrink-0", isZImageT2I ? "text-emerald-400" : "text-white/40")} />
+                      <span className="truncate">Z-IMAGE SPICY PRO</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Cheap Spicy Generate (T2I)
+                    </div>
+                  </div>
+                  {isZImageT2I && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+
+                {/* qwenimage 2.1 turbo */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('alibaba/qwen-image-2.1-turbo/text-to-image');
+                    if (resolution === '1K') setResolution('2K');
+                    setSpicySize(resolution === '4K' ? '3840x2160' : '2560x1440');
+                    setSpicyQuality('high');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isQwenT2I
+                      ? "bg-purple-500/15 border-purple-400 text-white shadow-lg shadow-purple-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Flame className={cn("w-3 h-3 shrink-0", isQwenT2I ? "text-purple-400" : "text-white/40")} />
+                      <span className="truncate">QWENIMAGE 2.1 TURBO</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Fast Spicy Generate (T2I)
+                    </div>
+                  </div>
+                  {isQwenT2I && <Check className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10" />
+
+            {/* 2. IMG 2 IMG (I2I — EDIT STILLS) */}
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-white flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
+                  <span>IMG 2 IMG (I2I — EDIT STILLS)</span>
+                </span>
+                <span className="text-[10px] font-mono italic text-white/45">
+                  GPT 2.5 Sunburst, Qwen Turbo &amp; Gemini
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {/* GPT 2.5 Sunburst (Premium I2I) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('openai/gpt-image-2.5-sunburst/edit');
+                    if (resolution === '1K') setResolution('2K');
+                    setSpicySize(resolution === '4K' ? '3840x2160' : '2560x1440');
+                    setSpicyQuality('high');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between col-span-2 sm:col-span-1",
+                    isSunburstI2I
+                      ? "bg-amber-500/20 border-amber-400 text-white shadow-lg shadow-amber-500/15"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Sun className={cn("w-3 h-3 shrink-0", isSunburstI2I ? "text-amber-400" : "text-white/40")} />
+                      <span className="truncate">GPT 2.5 SUNBURST</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-amber-300/70 mt-0.5 truncate">
+                      ★ Premium I2I Stills Edit
+                    </div>
+                  </div>
+                  {isSunburstI2I && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                </button>
+
+                {/* Qwen 2.1 Turbo Edit (Fast Spicy I2I) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('alibaba/qwen-image-2.1-turbo/edit');
+                    setResolution('2K');
+                    setSpicySize('2560x1440');
+                    setSpicyQuality('high');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between col-span-2 sm:col-span-1",
+                    isQwenEditI2I
+                      ? "bg-fuchsia-500/15 border-fuchsia-400 text-white shadow-lg shadow-fuchsia-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Flame className={cn("w-3 h-3 shrink-0", isQwenEditI2I ? "text-fuchsia-400" : "text-white/40")} />
+                      <span className="truncate">QWEN 2.1 TURBO</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Spicy Img2Img Edit
+                    </div>
+                  </div>
+                  {isQwenEditI2I && <Check className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />}
+                </button>
+
+                {/* Standard Gemini Nano 2.1 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('gemini-3.1-flash-image');
+                    if (resolution === '1K') setResolution('2K');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isStandardGemini
+                      ? "bg-blue-500/15 border-blue-400 text-white shadow-lg shadow-blue-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Sparkles className={cn("w-3 h-3 shrink-0", isStandardGemini ? "text-blue-400" : "text-white/40")} />
+                      <span className="truncate">STANDARD</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Nano 2.1 (Flex)
+                    </div>
+                  </div>
+                  {isStandardGemini && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                </button>
+
+                {/* Draft Nano Lite */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('gemini-3.1-flash-lite-image');
+                    setResolution('1K');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isDraftGemini
+                      ? "bg-zinc-700/30 border-zinc-400 text-white"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Zap className={cn("w-3 h-3 shrink-0", isDraftGemini ? "text-amber-400" : "text-white/40")} />
+                      <span className="truncate">DRAFT</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      1K Nano Lite
+                    </div>
+                  </div>
+                  {isDraftGemini && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10" />
+
+            {/* 3. VIDEO / MOTION ENDPOINTS (SPICYAPI) */}
+            <div className="space-y-2.5">
+              <div className="flex items-baseline justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-orange-400 flex items-center gap-1.5">
+                  <Film className="w-3.5 h-3.5" />
+                  <span>VIDEO / MOTION ENDPOINTS (SPICYAPI)</span>
+                </span>
+                <span className="text-[10px] font-mono text-white/50">
+                  {veoModel.split('/').slice(-1)[0]} · {videoDuration}s · {videoSize} · {videoAspectRatio}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {/* P-VIDEO (PRUNA) - Cheapest & Fastest */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVeoModel?.('p-video');
+                    setVideoDuration?.(5);
+                    setVideoSize?.('720p');
+                    setVideoAspectRatio?.('16:9');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between col-span-2 sm:col-span-1",
+                    isPVideo
+                      ? "bg-emerald-500/20 border-emerald-400 text-white shadow-lg shadow-emerald-500/15"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Zap className={cn("w-3 h-3 shrink-0", isPVideo ? "text-emerald-400" : "text-white/40")} />
+                      <span className="truncate">P-VIDEO (PRUNA)</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-emerald-300 mt-0.5 truncate font-semibold">
+                      ★ Cheapest &amp; Quickest (Env Key)
+                    </div>
+                  </div>
+                  {isPVideo && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                </button>
+
+                {/* MiniMax H3 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVeoModel?.('minimax/h3/reference-to-video');
+                    setVideoDuration?.(5);
+                    setVideoSize?.('768p');
+                    setVideoAspectRatio?.('21:9');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isMinimaxH3
+                      ? "bg-orange-500/15 border-orange-400 text-white shadow-lg shadow-orange-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Flame className={cn("w-3 h-3 shrink-0", isMinimaxH3 ? "text-orange-400" : "text-white/40")} />
+                      <span className="truncate">MINIMAX H3</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      5s · 768p · 21:9 Ref2V
+                    </div>
+                  </div>
+                  {isMinimaxH3 && <Check className="w-3.5 h-3.5 text-orange-400 shrink-0" />}
+                </button>
+
+                {/* Seeddance 2.5 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVeoModel?.('bytedance/seedance-2.5/image-to-video');
+                    setVideoDuration?.(5);
+                    setVideoSize?.('720p');
+                    setVideoAspectRatio?.('16:9');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isSeedance25
+                      ? "bg-rose-500/15 border-rose-400 text-white shadow-lg shadow-rose-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Flame className={cn("w-3 h-3 shrink-0", isSeedance25 ? "text-rose-400" : "text-white/40")} />
+                      <span className="truncate">SEEDDANCE 2.5</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      5s · ByteDance Motion
+                    </div>
+                  </div>
+                  {isSeedance25 && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
+                </button>
+
+                {/* WAN 3.0 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVeoModel?.('alibaba/wan-3.0-prime/image-to-video');
+                    setVideoDuration?.(5);
+                    setVideoSize?.('720p');
+                    setVideoAspectRatio?.('16:9');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isWan30
+                      ? "bg-purple-500/15 border-purple-400 text-white shadow-lg shadow-purple-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Zap className={cn("w-3 h-3 shrink-0", isWan30 ? "text-purple-400" : "text-white/40")} />
+                      <span className="truncate">WAN 3.0</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Alibaba Prime 1st→Last
+                    </div>
+                  </div>
+                  {isWan30 && <Check className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
+                </button>
+
+                {/* Gemini Omni 1.1 Official Video */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVeoModel?.('gemini-omni-1.1-flash');
+                    setVideoAspectRatio?.('16:9');
+                    setVideoDuration?.(5);
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between",
+                    isOmniVideo
+                      ? "bg-blue-500/15 border-blue-400 text-white shadow-lg shadow-blue-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Video className={cn("w-3 h-3 shrink-0", isOmniVideo ? "text-blue-400" : "text-white/40")} />
+                      <span className="truncate">GEMINI OMNI 1.1</span>
+                    </div>
+                    <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
+                      Google Official Interactions
+                    </div>
+                  </div>
+                  {isOmniVideo && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10" />
+
+            {/* 4. CONCURRENCY (3 - 20) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                  Concurrency (3 - 20)
+                </span>
+                <span className="px-2.5 py-0.5 rounded-lg bg-white/10 font-mono text-xs font-bold text-blue-400">
+                  {effectiveConcurrency}
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min="3"
+                max="20"
+                step="1"
+                value={effectiveConcurrency}
+                onChange={(e) => setConcurrency(parseInt(e.target.value, 10))}
+                className="w-full accent-blue-500 cursor-pointer"
+              />
+
+              <div className="flex justify-between text-[10px] font-mono text-white/35 px-0.5">
+                <span>3</span>
+                <span>8</span>
+                <span>14</span>
+                <span>20</span>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10" />
+
+            {/* 5. VIDEO & GENERATIVE API KEY (P_VIDEO_API_KEY / SPICY_API_KEY) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-white flex items-center gap-1.5">
+                  <Key className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Video &amp; Pipeline Key (P_VIDEO_API_KEY / SPICY_API_KEY)</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowMcpSnippet(!showMcpSnippet)}
+                    className="text-[10px] font-mono text-amber-400 hover:text-amber-300 flex items-center gap-1"
+                  >
+                    <Terminal className="w-3 h-3" />
+                    <span>MCP Config</span>
+                  </button>
+                  {spicyApiKey && (
+                    <span className="text-[10px] font-mono text-emerald-400">Active</span>
+                  )}
+                </div>
+              </div>
+              <p className="text-[10px] font-mono text-white/45 px-0.5">
+                Automatically loads from environment variable <code className="text-emerald-300">P_VIDEO_API_KEY</code> or <code className="text-amber-300">SPICY_API_KEY</code>. You can also override or update it here.
+              </p>
+
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={keyValue}
+                    onChange={(e) => setKeyValue(e.target.value)}
+                    placeholder="SpicyAPI Key (sk-spicy-...)"
+                    className="w-full bg-zinc-900 border border-white/15 focus:border-amber-400 rounded-xl px-3.5 py-2 text-xs font-mono text-white placeholder-white/30 outline-none pr-9"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey(!showKey)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-white/40 hover:text-white"
+                  >
+                    {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveKey}
+                  className={cn(
+                    "px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all shrink-0",
+                    keySaved
+                      ? "bg-emerald-500 text-white"
+                      : "bg-amber-500 hover:bg-amber-400 text-black"
+                  )}
+                >
+                  {keySaved ? 'Saved' : 'Save'}
+                </button>
+              </div>
+
+              {/* Collapsible MCP Configuration Block */}
+              {showMcpSnippet && (
+                <div className="mt-2 p-3 bg-zinc-900/90 border border-white/10 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono text-amber-300 font-bold uppercase tracking-wider">
+                      SpicyAPI MCP Client Config (@spicyapi/mcp)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyMcp}
+                      className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px] font-mono flex items-center gap-1 transition-colors"
+                    >
+                      {copiedMcp ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedMcp ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <pre className="text-[10.5px] font-mono text-white/70 bg-black/60 p-2.5 rounded-xl overflow-x-auto custom-scrollbar">
+                    {mcpConfigJson}
+                  </pre>
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-white/10" />
+
+            {/* 6. MASTER SYSTEM PROMPT */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                  Master System Prompt
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleResetSystemPrompt}
+                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-[10px] font-mono flex items-center gap-1 border border-white/10"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{promptRestored ? 'Restored' : 'Reset'}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {GENRE_PRESETS.map((gp) => (
+                  <button
+                    key={gp.id}
+                    type="button"
+                    onClick={() => setSystemPrompt(gp.systemPrompt)}
+                    className="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-white/10 text-white/65 hover:text-white text-[9.5px] font-mono border border-white/10 transition-all"
+                  >
+                    {gp.badge}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                value={systemPrompt}
+                onChange={(e) => setSystemPrompt(e.target.value)}
+                rows={4}
+                className="w-full bg-zinc-900 border border-white/15 rounded-2xl p-3 text-xs font-mono leading-relaxed text-white/85 focus:border-blue-500 outline-none resize-y"
+                placeholder="Master system prompt..."
+              />
+            </div>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+}

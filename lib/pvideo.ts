@@ -13,7 +13,7 @@ export interface PVideoParams {
   resolution?: '1K' | '2K' | '4K';
   choreographySnippet?: string;
   referenceAnchorBase64?: string;
-  domain?: 'arch' | 'portrait' | 'universal';
+  domain?: 'interior' | 'exterior' | 'portrait' | 'none' | 'arch' | 'universal';
 }
 
 export async function generatePVideo(params: PVideoParams): Promise<{ base64?: string; url?: string; modelUsed: string; error?: string }> {

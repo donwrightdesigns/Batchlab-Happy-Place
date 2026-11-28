@@ -1,6 +1,8 @@
-import { get, set, del } from 'idb-keyval';
-import { db, auth } from '@/firebase';
-import { collection, doc, setDoc, getDocs, deleteDoc, query, orderBy, limit, onSnapshot, getDocFromServer } from 'firebase/firestore';
+import { get, set, del, keys } from 'idb-keyval';
+import { db, auth, storage } from '@/firebase';
+import { collection, doc, setDoc, getDocs, deleteDoc, query, orderBy, limit, onSnapshot, getDoc, getDocFromServer } from 'firebase/firestore';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { dataUrlToBlob, extensionFromMime } from './download';
 
 export interface MemoryItem {
   id: string;
@@ -11,10 +13,12 @@ export interface MemoryItem {
   concept?: string;
   status?: 'pending' | 'completed' | 'error';
   error?: string;
-  originalImage?: string; // Base64 (Local only)
-  editedImage?: string;   // Base64 (Local only)
-  originalThumbnail?: string; // Small Base64 for cloud
-  editedThumbnail?: string;   // Small Base64 for cloud
+  originalImage?: string; // Base64 or full-res URL (Local / resolved)
+  editedImage?: string;   // Base64 or full-res URL (Local / resolved)
+  originalImageUrl?: string; // Full-resolution Firebase Storage bucket URL
+  editedImageUrl?: string;   // Full-resolution Firebase Storage bucket URL
+  originalThumbnail?: string; // High-quality preview thumbnail for cloud
+  editedThumbnail?: string;   // High-quality preview thumbnail for cloud
   settings?: any;
   isSynced?: boolean;
   analysis?: string;
@@ -56,29 +60,92 @@ const MEMORY_UPDATE_EVENT = 'rebe_memory_updated';
 const BATCHES_UPDATE_EVENT = 'rebe_batches_updated';
 const FAVORITES_UPDATE_EVENT = 'rebe_favorites_updated';
 
-// Helper to compress base64 images for Firestore (1MB limit)
-async function compressImage(base64: string, maxWidth = 1400, quality = 0.7): Promise<string> {
+// Helper to compress base64 images for Firestore / batch previews (skips non-image/video payloads)
+export async function compressImage(base64: string, maxWidth = 720, quality = 0.8): Promise<string> {
+  if (!base64 || base64.startsWith('data:video/') || base64.startsWith('blob:')) {
+    return '';
+  }
+  if (typeof window === 'undefined') {
+    return base64;
+  }
   return new Promise((resolve) => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.src = base64;
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      let width = img.width;
-      let height = img.height;
+      let width = img.naturalWidth || img.width;
+      let height = img.naturalHeight || img.height;
 
       if (width > maxWidth) {
-        height = (maxWidth / width) * height;
+        height = Math.round((maxWidth / width) * height);
         width = maxWidth;
       }
 
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
       const ctx = canvas.getContext('2d');
-      ctx?.drawImage(img, 0, 0, width, height);
+      if (!ctx) {
+        resolve('');
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       resolve(canvas.toDataURL('image/jpeg', quality)); 
     };
-    img.onerror = () => resolve(base64); // Fallback to original if error
+    img.onerror = () => resolve('');
   });
+}
+
+// Backoff flag when Firebase Storage bucket hasn't been initialized or rules block uploads
+let storageUnavailableUntil = 0;
+
+async function uploadFullMediaToBucket(
+  userId: string,
+  itemId: string,
+  kind: 'original' | 'edited',
+  source?: string
+): Promise<string | undefined> {
+  if (!source || typeof window === 'undefined') return undefined;
+  if (source.startsWith('https://') || source.startsWith('http://')) {
+    return source.slice(0, 2048);
+  }
+  if (!source.startsWith('data:')) return undefined;
+  if (Date.now() < storageUnavailableUntil) return undefined;
+
+  try {
+    const blob = dataUrlToBlob(source);
+    if (!blob || blob.size === 0) return undefined;
+    const isVideo = blob.type.startsWith('video/');
+    const ext = extensionFromMime(blob.type, isVideo ? '.mp4' : '.png');
+    const objectPath = `users/${userId}/enhancements/${itemId}/${kind}${ext}`;
+    const fileRef = storageRef(storage, objectPath);
+    await uploadBytes(fileRef, blob, {
+      contentType: blob.type || (isVideo ? 'video/mp4' : 'image/png'),
+      cacheControl: 'public, max-age=31536000'
+    });
+    const url = await getDownloadURL(fileRef);
+    return url.slice(0, 2048);
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || err || '');
+    if (
+      code.includes('bucket-not-found') ||
+      code.includes('unauthorized') ||
+      code.includes('unauthenticated') ||
+      code.includes('unknown') ||
+      msg.includes('404') ||
+      msg.includes('403')
+    ) {
+      storageUnavailableUntil = Date.now() + 5 * 60 * 1000;
+      console.warn(
+        'Firebase Storage bucket upload unavailable (falling back to Firestore thumbnails + local IndexedDB):',
+        code || msg
+      );
+    } else {
+      console.warn(`Storage upload failed for ${kind} (${itemId}):`, err);
+    }
+    return undefined;
+  }
 }
 
 export const QUOTA_EXCEEDED_EVENT = 'rebe_quota_exceeded';
@@ -103,8 +170,8 @@ export function isQuotaExceededCached(): boolean {
     const raw = localStorage.getItem(QUOTA_CACHE_KEY);
     if (!raw) return false;
     const timestamp = parseInt(raw, 10);
-    // Cache quota exceeded status for 4 hours
-    if (Date.now() - timestamp < 4 * 60 * 60 * 1000) {
+    // Cache quota exceeded status for 30 minutes (or until user clicks Retry Sync)
+    if (Date.now() - timestamp < 30 * 60 * 1000) {
       return true;
     }
     localStorage.removeItem(QUOTA_CACHE_KEY);
@@ -176,22 +243,74 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function prepareForCloud(item: MemoryItem): Promise<MemoryItem> {
-  const cloudItem = { ...item };
-  
-  // Create thumbnails for cloud storage before we delete the large base64s
-  if (item.originalImage && !cloudItem.originalThumbnail) {
-    cloudItem.originalThumbnail = await compressImage(item.originalImage, 300, 0.4);
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefined(item)) as unknown as T;
   }
-  if (item.editedImage && !cloudItem.editedThumbnail) {
-    cloudItem.editedThumbnail = await compressImage(item.editedImage, 300, 0.4);
+  if (value !== null && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefined(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+async function prepareForCloud(item: MemoryItem): Promise<MemoryItem> {
+  const cloudItem: MemoryItem = {
+    ...item,
+    id: String(item.id || '').slice(0, 128),
+    timestamp: typeof item.timestamp === 'number' ? item.timestamp : Date.now(),
+    prompt: typeof item.prompt === 'string' ? item.prompt.slice(0, 10000) : ''
+  };
+
+  if (typeof cloudItem.originalImageUrl === 'string') {
+    cloudItem.originalImageUrl = cloudItem.originalImageUrl.slice(0, 2048);
+  }
+  if (typeof cloudItem.editedImageUrl === 'string') {
+    cloudItem.editedImageUrl = cloudItem.editedImageUrl.slice(0, 2048);
   }
 
-  // Remove base64 from cloud item to save space in Firestore
+  // Blaze-tier crisp preview thumbnails (720px @ 0.80 JPEG — ~50-100 KB, well within 1 MiB doc limit)
+  const origSource = item.originalImage || item.originalThumbnail;
+  const editSource = item.editedImage || item.editedThumbnail;
+
+  if (origSource && !origSource.startsWith('data:video/')) {
+    const compressed = await compressImage(origSource, 720, 0.8);
+    if (compressed && compressed.length <= 420000) {
+      cloudItem.originalThumbnail = compressed;
+    } else if (origSource.startsWith('data:image/') && origSource.length <= 420000) {
+      cloudItem.originalThumbnail = origSource;
+    } else {
+      delete cloudItem.originalThumbnail;
+    }
+  } else {
+    delete cloudItem.originalThumbnail;
+  }
+
+  if (editSource && !editSource.startsWith('data:video/')) {
+    const compressed = await compressImage(editSource, 720, 0.8);
+    if (compressed && compressed.length <= 420000) {
+      cloudItem.editedThumbnail = compressed;
+    } else if (editSource.startsWith('data:image/') && editSource.length <= 420000) {
+      cloudItem.editedThumbnail = editSource;
+    } else {
+      delete cloudItem.editedThumbnail;
+    }
+  } else {
+    delete cloudItem.editedThumbnail;
+  }
+
+  // Remove full base64 from Firestore document (full-resolution files live in Firebase Storage + IndexedDB)
   delete cloudItem.originalImage;
   delete cloudItem.editedImage;
-  
-  return cloudItem;
+
+  return stripUndefined(cloudItem);
 }
 
 let memoryMutex = Promise.resolve();
@@ -199,12 +318,14 @@ let memoryMutex = Promise.resolve();
 export async function saveToMemory(item: MemoryItem) {
   let itemToSave = { ...item };
 
-  // Always ensure thumbnails exist for the local list view
-  if (item.originalImage && !itemToSave.originalThumbnail) {
-    itemToSave.originalThumbnail = await compressImage(item.originalImage, 400, 0.6);
+  // Always ensure crisp thumbnails exist for the local list view
+  if (item.originalImage && !itemToSave.originalThumbnail && !item.originalImage.startsWith('data:video/')) {
+    const thumb = await compressImage(item.originalImage, 720, 0.82);
+    if (thumb) itemToSave.originalThumbnail = thumb;
   }
-  if (item.editedImage && !itemToSave.editedThumbnail) {
-    itemToSave.editedThumbnail = await compressImage(item.editedImage, 400, 0.6);
+  if (item.editedImage && !itemToSave.editedThumbnail && !item.editedImage.startsWith('data:video/')) {
+    const thumb = await compressImage(item.editedImage, 720, 0.82);
+    if (thumb) itemToSave.editedThumbnail = thumb;
   }
 
   // Use a mutex to prevent race conditions on indexeddb get/set during concurrent batch processing
@@ -248,6 +369,33 @@ export async function getMemory(): Promise<MemoryItem[]> {
   return (await get<MemoryItem[]>(MEMORY_KEY)) || [];
 }
 
+export async function getAllLocalImageDataEntries(): Promise<
+  Array<{ id: string; originalImage?: string; editedImage?: string }>
+> {
+  if (typeof window === 'undefined') return [];
+  try {
+    const allKeys = await keys();
+    const imageKeys = allKeys.filter(
+      (k): k is string => typeof k === 'string' && k.startsWith('image_data_')
+    );
+    const results: Array<{ id: string; originalImage?: string; editedImage?: string }> = [];
+    for (const key of imageKeys) {
+      const data = await get<{ originalImage?: string; editedImage?: string }>(key);
+      if (data && (data.editedImage || data.originalImage)) {
+        results.push({
+          id: key.replace(/^image_data_/, ''),
+          originalImage: data.originalImage,
+          editedImage: data.editedImage
+        });
+      }
+    }
+    return results;
+  } catch (err) {
+    console.warn('Failed to enumerate local IndexedDB image entries:', err);
+    return [];
+  }
+}
+
 export function subscribeToLocalMemory(callback: (items: MemoryItem[]) => void) {
   if (typeof window === 'undefined') return () => {};
   const handler = (e: any) => callback(e.detail);
@@ -256,12 +404,20 @@ export function subscribeToLocalMemory(callback: (items: MemoryItem[]) => void) 
 }
 
 export async function saveBatch(batch: Batch) {
-  let batchToSave = { ...batch };
+  let batchToSave = stripUndefined({
+    ...batch,
+    id: String(batch.id || '').slice(0, 128),
+    timestamp: typeof batch.timestamp === 'number' ? batch.timestamp : Date.now(),
+    title: String(batch.title || 'Untitled Batch').slice(0, 200),
+    imageIds: Array.isArray(batch.imageIds) ? batch.imageIds.slice(0, 500) : [],
+    thumbnails: Array.isArray(batch.thumbnails) ? batch.thumbnails.slice(0, 50) : [],
+    ...(typeof batch.address === 'string' ? { address: batch.address.slice(0, 500) } : {})
+  });
 
   if (auth.currentUser && !isQuotaExceededCached()) {
     const path = `users/${auth.currentUser.uid}/batches`;
     try {
-      await setDoc(doc(db, path, batch.id), batchToSave);
+      await setDoc(doc(db, path, batchToSave.id), batchToSave);
       batchToSave.isSynced = true;
     } catch (error) {
       if (isQuotaExceededError(error)) {
@@ -317,10 +473,43 @@ export async function getCloudBatches(userId: string): Promise<Batch[]> {
 export function subscribeToBatches(userId: string | null, callback: (items: Batch[]) => void, onError?: (error: any) => void) {
   if (typeof window === 'undefined') return () => {};
   
+  let latestCloudBatches: Batch[] = [];
+  const mergeAndEmit = (localList: Batch[], cloudList: Batch[]) => {
+    const cloudMap = new Map(cloudList.map((b) => [b.id, b]));
+    const merged: Batch[] = [];
+    const seen = new Set<string>();
+
+    for (const localBatch of localList) {
+      const cloudMatch = cloudMap.get(localBatch.id);
+      if (cloudMatch) {
+        // Keep whichever copy has more completed items/thumbnails
+        const preferLocal =
+          (localBatch.imageIds?.length || 0) >= (cloudMatch.imageIds?.length || 0);
+        merged.push(preferLocal ? { ...cloudMatch, ...localBatch } : { ...localBatch, ...cloudMatch });
+      } else {
+        merged.push(localBatch);
+      }
+      seen.add(localBatch.id);
+    }
+
+    for (const cloudBatch of cloudList) {
+      if (!seen.has(cloudBatch.id)) {
+        merged.push(cloudBatch);
+      }
+    }
+
+    merged.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    callback(merged.slice(0, 50));
+  };
+
   const localHandler = (e: any) => {
-    if (!userId || isQuotaExceededCached()) callback(e.detail);
+    const localList = Array.isArray(e.detail) ? (e.detail as Batch[]) : [];
+    mergeAndEmit(localList, latestCloudBatches);
   };
   window.addEventListener(BATCHES_UPDATE_EVENT, localHandler);
+
+  // Immediately emit local batches so sessions are never blank while Firestore connects
+  getBatches().then((localList) => mergeAndEmit(localList, latestCloudBatches));
 
   let unsubscribeFirestore = () => {};
   if (userId && !isQuotaExceededCached()) {
@@ -328,8 +517,10 @@ export function subscribeToBatches(userId: string | null, callback: (items: Batc
     const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(30));
     try {
       unsubscribeFirestore = onSnapshot(q, (snapshot) => {
-        const items = snapshot.docs.map(doc => doc.data() as Batch);
-        callback(items);
+        latestCloudBatches = snapshot.docs.map(doc => doc.data() as Batch);
+        getBatches()
+          .then((localList) => mergeAndEmit(localList, latestCloudBatches))
+          .catch(() => callback(latestCloudBatches));
       }, (error) => {
         if (error.code === 'cancelled') return;
         if (isQuotaExceededError(error)) {
@@ -351,8 +542,6 @@ export function subscribeToBatches(userId: string | null, callback: (items: Batc
         getBatches().then(callback);
       }
     }
-  } else {
-    getBatches().then(callback);
   }
 
   return () => {
@@ -397,8 +586,15 @@ export async function getFullMemoryItem(id: string): Promise<MemoryItem | null> 
     if (localImageData && (localImageData.originalImage || localImageData.editedImage)) {
       return { 
         ...localItem, 
-        originalImage: localImageData.originalImage, 
-        editedImage: localImageData.editedImage 
+        originalImage: localImageData.originalImage || localItem.originalImageUrl || localItem.originalThumbnail, 
+        editedImage: localImageData.editedImage || localItem.editedImageUrl || localItem.editedThumbnail 
+      };
+    }
+    if (localItem.originalImageUrl || localItem.editedImageUrl) {
+      return {
+        ...localItem,
+        originalImage: localItem.originalImageUrl || localItem.originalThumbnail,
+        editedImage: localItem.editedImageUrl || localItem.editedThumbnail
       };
     }
   }
@@ -407,7 +603,14 @@ export async function getFullMemoryItem(id: string): Promise<MemoryItem | null> 
     const path = `users/${auth.currentUser.uid}/enhancements/${id}`;
     try {
       const snap = await getDocFromServer(doc(db, path));
-      if (snap.exists()) return snap.data() as MemoryItem;
+      if (snap.exists()) {
+        const cloud = snap.data() as MemoryItem;
+        return {
+          ...cloud,
+          originalImage: cloud.originalImage || cloud.originalImageUrl || cloud.originalThumbnail,
+          editedImage: cloud.editedImage || cloud.editedImageUrl || cloud.editedThumbnail
+        };
+      }
     } catch (e) {
       if (isQuotaExceededError(e)) {
         notifyQuotaExceeded();
@@ -415,7 +618,15 @@ export async function getFullMemoryItem(id: string): Promise<MemoryItem | null> 
       console.warn("Failed to fetch full item from cloud:", e);
     }
   }
-  return localItem || null;
+
+  if (localItem) {
+    return {
+      ...localItem,
+      originalImage: localItem.originalImage || localItem.originalImageUrl || localItem.originalThumbnail,
+      editedImage: localItem.editedImage || localItem.editedImageUrl || localItem.editedThumbnail
+    };
+  }
+  return null;
 }
 
 export async function getCloudMemory(userId: string): Promise<MemoryItem[]> {
@@ -424,7 +635,7 @@ export async function getCloudMemory(userId: string): Promise<MemoryItem[]> {
     return local;
   }
   const path = `users/${userId}/enhancements`;
-  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(50));
+  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(60));
   try {
     const snapshot = await getDocs(q);
     return snapshot.docs.map(doc => doc.data() as MemoryItem);
@@ -445,7 +656,7 @@ export function subscribeToMemory(userId: string, callback: (items: MemoryItem[]
   }
 
   const path = `users/${userId}/enhancements`;
-  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(50));
+  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(60));
   
   try {
     return onSnapshot(q, (snapshot) => {
@@ -516,8 +727,8 @@ export async function syncLocalToFirestore(userId: string) {
   for (let i = 0; i < localMemory.length; i++) {
     const item = localMemory[i];
     
-    // SKIP if already synced to Firestore
-    if (item.isSynced) continue;
+    // SKIP if already synced or still pending
+    if (item.isSynced || item.status === 'pending') continue;
 
     try {
       // Re-hydrate the full images for syncing
@@ -528,13 +739,31 @@ export async function syncLocalToFirestore(userId: string) {
          fullItemToSync.editedImage = fullItemToSync.editedImage || localImageData.editedImage;
       }
 
+      // Upload full-resolution original & edited media to Firebase Storage bucket (graceful fallback if unavailable)
+      const [origUrl, editUrl] = await Promise.all([
+        fullItemToSync.originalImageUrl
+          ? Promise.resolve(fullItemToSync.originalImageUrl)
+          : uploadFullMediaToBucket(userId, item.id, 'original', fullItemToSync.originalImage),
+        fullItemToSync.editedImageUrl
+          ? Promise.resolve(fullItemToSync.editedImageUrl)
+          : uploadFullMediaToBucket(userId, item.id, 'edited', fullItemToSync.editedImage)
+      ]);
+
+      if (origUrl) {
+        fullItemToSync.originalImageUrl = origUrl;
+        localMemory[i].originalImageUrl = origUrl;
+      }
+      if (editUrl) {
+        fullItemToSync.editedImageUrl = editUrl;
+        localMemory[i].editedImageUrl = editUrl;
+      }
+
       const cloudItem = await prepareForCloud(fullItemToSync);
-      
-      // Update local memory with sync status
+      await setDoc(doc(db, path, item.id), cloudItem);
+
+      // Update local memory sync status only after write succeeds
       localMemory[i].isSynced = true;
       localUpdated = true;
-
-      await setDoc(doc(db, path, item.id), cloudItem);
     } catch (e) {
       if (isQuotaExceededError(e)) {
         notifyQuotaExceeded();
@@ -553,8 +782,16 @@ export async function syncLocalToFirestore(userId: string) {
 }
 
 export async function saveFavoritePrompt(fav: FavoritePrompt) {
+  const sanitizedFav = stripUndefined({
+    ...fav,
+    id: String(fav.id || '').slice(0, 128),
+    name: String(fav.name || 'Saved Prompt').slice(0, 200),
+    prompt: String(fav.prompt || '').slice(0, 10000),
+    timestamp: typeof fav.timestamp === 'number' ? fav.timestamp : Date.now()
+  });
+
   const current = (await get<FavoritePrompt[]>(FAVORITES_KEY)) || [];
-  const updated = [fav, ...current.filter(f => f.id !== fav.id)];
+  const updated = [sanitizedFav, ...current.filter(f => f.id !== sanitizedFav.id)];
   await set(FAVORITES_KEY, updated);
   
   if (typeof window !== 'undefined') {
@@ -564,12 +801,12 @@ export async function saveFavoritePrompt(fav: FavoritePrompt) {
   if (auth.currentUser && !isQuotaExceededCached()) {
     const path = `users/${auth.currentUser.uid}/favorites`;
     try {
-      await setDoc(doc(db, path, fav.id), fav);
+      await setDoc(doc(db, path, sanitizedFav.id), sanitizedFav);
     } catch (error) {
       if (isQuotaExceededError(error)) {
         notifyQuotaExceeded();
       } else {
-        handleFirestoreError(error, OperationType.WRITE, `${path}/${fav.id}`);
+        handleFirestoreError(error, OperationType.WRITE, `${path}/${sanitizedFav.id}`);
       }
     }
   }
@@ -675,11 +912,12 @@ export function subscribeToFavorites(callback: (items: FavoritePrompt[]) => void
 }
 
 export async function saveSystemInstruction(inst: string) {
-  await set(SYSTEM_INST_KEY, inst);
+  const safeInst = typeof inst === 'string' ? inst.slice(0, 10000) : '';
+  await set(SYSTEM_INST_KEY, safeInst);
   if (auth.currentUser && !isQuotaExceededCached()) {
     const path = `users/${auth.currentUser.uid}/settings`;
     try {
-      await setDoc(doc(db, path, 'system'), { instruction: inst });
+      await setDoc(doc(db, path, 'system'), { instruction: safeInst });
     } catch (error) {
       if (isQuotaExceededError(error)) {
         notifyQuotaExceeded();
@@ -691,11 +929,18 @@ export async function saveSystemInstruction(inst: string) {
 }
 
 export async function getSystemInstruction(): Promise<string | null> {
+  const localInst = (await get<string>(SYSTEM_INST_KEY)) || null;
+  if (localInst) return localInst;
+
   if (auth.currentUser && !isQuotaExceededCached()) {
     const path = `users/${auth.currentUser.uid}/settings`;
     try {
-      const snap = await getDocFromServer(doc(db, path, 'system'));
-      if (snap.exists()) return (snap.data() as any).instruction;
+      const snap = await getDoc(doc(db, path, 'system'));
+      if (snap.exists()) {
+        const inst = (snap.data() as any).instruction;
+        if (inst) await set(SYSTEM_INST_KEY, inst);
+        return inst;
+      }
     } catch (e) {
       if (isQuotaExceededError(e)) {
         notifyQuotaExceeded();
@@ -703,5 +948,5 @@ export async function getSystemInstruction(): Promise<string | null> {
       console.warn("Failed to fetch system instruction from cloud:", e);
     }
   }
-  return (await get<string>(SYSTEM_INST_KEY)) || null;
+  return null;
 }

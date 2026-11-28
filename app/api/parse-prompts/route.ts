@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { DEFAULT_PROMPT_INJECTIONS } from "@/lib/prompts";
 
 const genAI = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY || "",
@@ -12,7 +13,7 @@ const genAI = new GoogleGenAI({
 
 export async function POST(req: NextRequest) {
   try {
-    const { text, defaultAspectRatio } = await req.json();
+    const { text, defaultAspectRatio, systemInstruction: customSystemInstruction } = await req.json();
 
     if (!process.env.GEMINI_API_KEY) {
       return NextResponse.json({ error: "GEMINI_API_KEY not configured on server" }, { status: 500 });
@@ -58,16 +59,10 @@ export async function POST(req: NextRequest) {
       required: ["items"]
     };
 
-    const systemInstruction = `You are an expert prompt extraction and formatting engine.
-Your task is to take any raw text, document excerpt, slide deck script, or list of multi-prompts (formatted in Word, markdown, plain text, numbered lists, or JSON) and extract every distinct image/visual generation prompt into a clean, structured JSON array.
-
-Guidelines:
-1. Identify every individual slide, scene, or prompt in the text.
-2. Extract the detailed 'visualPrompt' containing all scene descriptions, subjects, lighting, vehicles, expressions, and aesthetic style.
-3. Extract any 'textOverlay' (quotes, headlines, subtitles, or captions intended for that image).
-4. Extract the 'title' or slide label.
-5. If the document has a general brand voice or overarching concept, note it in 'brandVoice' or 'batchTitle'.
-6. If the text is simply a raw list of separated paragraphs or numbered prompts, treat each one as an individual prompt item.`;
+    const systemInstruction =
+      typeof customSystemInstruction === 'string' && customSystemInstruction.trim().length > 0
+        ? customSystemInstruction
+        : DEFAULT_PROMPT_INJECTIONS.parsePromptsSystemPrompt;
 
     const response = await genAI.models.generateContent({
       model: "gemini-3.7-flash",

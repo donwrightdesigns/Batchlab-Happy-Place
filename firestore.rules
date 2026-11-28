@@ -49,7 +49,9 @@ service cloud.firestore {
              data.prompt is string && data.prompt.size() <= 10000 &&
              (!('status' in data) || data.status in ['pending', 'completed', 'error']) &&
              (!('originalThumbnail' in data) || (data.originalThumbnail is string && data.originalThumbnail.size() <= 900000)) &&
-             (!('editedThumbnail' in data) || (data.editedThumbnail is string && data.editedThumbnail.size() <= 900000));
+             (!('editedThumbnail' in data) || (data.editedThumbnail is string && data.editedThumbnail.size() <= 900000)) &&
+             (!('originalImageUrl' in data) || (data.originalImageUrl is string && data.originalImageUrl.size() <= 2048)) &&
+             (!('editedImageUrl' in data) || (data.editedImageUrl is string && data.editedImageUrl.size() <= 2048));
     }
 
     function isValidBatch(data) {

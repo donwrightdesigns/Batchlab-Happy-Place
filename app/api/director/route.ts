@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeStudioDomain } from "@/lib/gemini";
 
 const genAI = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || "",
@@ -18,23 +19,35 @@ export async function POST(req: NextRequest) {
       activeImageName, 
       referenceAnchorName, 
       mediaType = 'image',
-      domain = 'arch'
+      domain = 'interior',
+      directorSystemPrompt
     } = await req.json();
 
     if (!process.env.GEMINI_API_KEY) {
       return NextResponse.json({ error: "GEMINI_API_KEY not configured on server" }, { status: 500 });
     }
 
-    let personaDescription = "You are an elite Architectural Visual Director & Cinematographer (think Ezra Stoller, Julius Shulman, Roger Deakins).";
-    let lensGuidance = "Focal length (e.g. 24mm tilt-shift for tall facades, 35mm f/1.4 for atmospheric courtyards, 50mm for materiality)";
-    let lightingGuidance = "Color temperature (e.g. 2700K warm interior illumination vs 6500K overcast twilight, golden hour grazing side-light)";
-    let elevationGuidance = "Eye-level (1.5-1.6m), low ground-level pedestal, or subtle 25° high-angle drone orbit";
-    let materialGuidance = "Board-formed concrete, cedar cladding, brushed travertine, water ripples, ambient curtain drift";
-    let trigger1Label = "Pull Trigger: Generate Architectural Plate";
-    let trigger2Label = "Pull Trigger: Animate Plate (Omni / P-VID)";
+    const normalizedDomain = normalizeStudioDomain(domain);
+
+    let personaDescription = "You are an elite Interior Architectural Visual Director & Cinematographer (balancing warm room illumination, clean verticals, and authentic materiality).";
+    let lensGuidance = "Focal length (e.g. 24mm tilt-shift for room verticals, 35mm f/1.8 for living spaces, 50mm for millwork detail)";
+    let lightingGuidance = "Color temperature (e.g. 2700K warm interior illumination balanced against balanced window daylight)";
+    let elevationGuidance = "Eye-level (1.5-1.6m) interior two-point perspective or smooth pedestal reveal";
+    let materialGuidance = "Hardwood grain, brushed stone, plastered walls, natural textiles, amber interior lamps";
+    let trigger1Label = "Pull Trigger: Generate Interior Plate";
+    let trigger2Label = "Pull Trigger: Animate Interior (Omni / P-VID)";
     let defaultVideoChoreography = "dolly_in";
 
-    if (domain === 'portrait') {
+    if (normalizedDomain === 'exterior') {
+      personaDescription = "You are an elite Exterior Architectural & Landscape Visual Director (think Julius Shulman, Ezra Stoller, Roger Deakins).";
+      lensGuidance = "Focal length (e.g. 24mm tilt-shift for tall facades, 35mm for streetscape elevation, 70mm for pool & landscaping)";
+      lightingGuidance = "Natural daylight, golden hour grazing sun, or deep blue hour sky with warm interior window glow";
+      elevationGuidance = "Eye-level street elevation, low walkway approach, or 25° aerial drone orbit";
+      materialGuidance = "Architectural cladding, board-formed concrete, slate, landscaping foliage, sky & water reflections";
+      trigger1Label = "Pull Trigger: Generate Exterior Plate";
+      trigger2Label = "Pull Trigger: Animate Exterior (Omni / P-VID)";
+      defaultVideoChoreography = "drone_orbit";
+    } else if (normalizedDomain === 'portrait') {
       personaDescription = "You are an elite High-End Portrait & Editorial Creative Director (think Richard Avedon, Annie Leibovitz, Peter Lindbergh).";
       lensGuidance = "Portrait prime lenses (e.g. 85mm f/1.4, 105mm f/2.0, 135mm f/1.8 with creamy falloff and natural perspective)";
       lightingGuidance = "Studio portrait lighting (e.g. Rembrandt key light with 4:1 fill ratio, Paramount/Butterfly beauty light, subtle hair rim)";
@@ -43,21 +56,26 @@ export async function POST(req: NextRequest) {
       trigger1Label = "Pull Trigger: Generate Portrait Plate";
       trigger2Label = "Pull Trigger: Animate Portrait (Omni / P-VID)";
       defaultVideoChoreography = "portrait_push";
-    } else if (domain === 'universal') {
-      personaDescription = "You are an elite Master Commercial Visual Director & Lead Photographer.";
-      lensGuidance = "Commercial optics (e.g. 35mm documentary, 50mm natural eye, 90mm macro, 24-70mm f/2.8 zoom)";
-      lightingGuidance = "Authentic natural ambient lighting, balanced golden hour, or controlled editorial studio lighting";
-      elevationGuidance = "Natural focal eye level, dynamic high angle, or ground-level perspective";
-      materialGuidance = "Natural textures, authentic surface physics, dynamic range, and clean color harmony";
-      trigger1Label = "Pull Trigger: Generate Master Plate";
-      trigger2Label = "Pull Trigger: Animate Plate (Omni / P-VID)";
+    } else if (normalizedDomain === 'none') {
+      personaDescription = "You are a neutral, genre-agnostic Photography & Cinematography Assistant working in Blank Slate mode with no stylistic preconceptions.";
+      lensGuidance = "Match lens & framing directly to the subject shown or requested";
+      lightingGuidance = "Follow the user's exact direction with clean exposure and natural balance";
+      elevationGuidance = "Match natural camera elevation suited to the requested subject";
+      materialGuidance = "Preserve authentic subject textures and true-to-life clarity";
+      trigger1Label = "Pull Trigger: Generate Image";
+      trigger2Label = "Pull Trigger: Animate Video (Omni / P-VID)";
       defaultVideoChoreography = "dolly_universal";
     }
 
-    const systemInstruction = `${personaDescription}
+    const customOverride =
+      typeof directorSystemPrompt === 'string' && directorSystemPrompt.trim().length > 0
+        ? `${directorSystemPrompt.trim()}\n\n`
+        : '';
+
+    const systemInstruction = `${customOverride}${personaDescription}
 Your mission: collaborate with artists, photographers, and visual creators to brainstorm, critique compositions, formulate lens and lighting choices, and formulate actionable camera trajectories.
 
-Current Studio Domain: ${domain.toUpperCase()}
+Current Studio Identity Mode: ${normalizedDomain.toUpperCase()}
 Current Studio Context:
 - Active Plate / Working Scene: ${activeImageName || 'No specific plate selected (new staging)'}
 - Pinned /c Identity Anchor: ${referenceAnchorName || 'None'}
@@ -65,7 +83,7 @@ Current Studio Context:
 - Active Mode: ${mediaType === 'video' ? 'Video Motion' : 'Still Photographic Plates'}
 
 Rules for Critique & Direction:
-1. Speak with professional authority and refined taste appropriate to the ${domain.toUpperCase()} domain.
+1. Speak with professional authority and refined taste appropriate to the ${normalizedDomain.toUpperCase()} domain.
 2. Always specify concrete technical parameters:
    - Lens & Optics: ${lensGuidance}
    - Lighting & Temp: ${lightingGuidance}
@@ -89,7 +107,7 @@ CRITICAL: Return your response strictly as valid JSON with the following structu
       "type": "plate",
       "label": "${trigger1Label}",
       "prompt": "Full production prompt for still plate...",
-      "aspectRatio": "${domain === 'portrait' ? '4:5' : '16:9'}",
+      "aspectRatio": "${normalizedDomain === 'portrait' ? '3:4' : '16:9'}",
       "model": "flash"
     },
     {
@@ -98,7 +116,7 @@ CRITICAL: Return your response strictly as valid JSON with the following structu
       "prompt": "Full motion prompt for camera animation...",
       "videoModel": "pvid",
       "choreography": "${defaultVideoChoreography}",
-      "aspectRatio": "${domain === 'portrait' ? '9:16' : '16:9'}"
+      "aspectRatio": "${normalizedDomain === 'portrait' ? '9:16' : '16:9'}"
     }
   ]
 }`;

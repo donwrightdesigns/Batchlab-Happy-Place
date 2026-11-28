@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import type { PromptInjectionsConfig } from "./prompts";
 
 const apiKey = typeof window === 'undefined' ? process.env.GEMINI_API_KEY : null;
 
@@ -12,23 +13,23 @@ export const ai = apiKey ? new GoogleGenAI({
 }) : null;
 
 export const MODELS = {
-  // Image Models (Gemini 3.1 & 3 Pro)
-  IMAGE_GEN_BASIC: "gemini-3.1-flash-lite-image",
-  IMAGE_GEN_HQ: "gemini-3.1-flash-image",
+  // Image Models (Gemini Nano Banana 2.1 & Flash Lite)
+  IMAGE_GEN_BASIC: "gemini-3.5-flash-lite-image",
+  IMAGE_GEN_HQ: "gemini-nano-banana-2.1",
   
   // Text Models (2026 Model Garden)
   TEXT: "gemini-3.8-flash",
-  TEXT_PRO: "gemini-3.1-pro-preview",
-  TEXT_LITE: "gemini-3.1-flash-lite",
+  TEXT_PRO: "gemini-4-hydrogen",
+  TEXT_LITE: "gemini-3.5-flash-lite",
 
   // Live Audio Model
-  LIVE: "gemini-3.1-flash-live-preview",
+  LIVE: "gemini-3.8-flash-live",
 
-  // Official Gemini Omni 1.1 Video Model
-  OMNI_1_1: "gemini-omni-1.1-flash"
+  // Official Gemini Omni 1.2 Video Model
+  OMNI_1_1: "gemini-omni-1.2-flash"
 };
 
-export type StudioDomain = "arch" | "portrait" | "universal";
+export type StudioDomain = "interior" | "exterior" | "portrait" | "none";
 export type ImageResolution = "1K" | "2K" | "4K";
 export type ImageAspectRatio = "auto" | "1:1" | "2:1" | "2:3" | "3:2" | "3:4" | "4:3" | "9:16" | "16:9" | "21:9";
 export type ImageModel = "nano-2" | "nano-lite" | "nano-pro";
@@ -39,6 +40,14 @@ export type ProcessingTier = "standard" | "flex" | "batch";
 export type OperationMode = 'edit' | 'create';
 export type MediaType = 'image' | 'video';
 
+export function normalizeStudioDomain(domain?: string): StudioDomain {
+  if (domain === "interior" || domain === "arch") return "interior";
+  if (domain === "exterior") return "exterior";
+  if (domain === "portrait") return "portrait";
+  if (domain === "none" || domain === "universal") return "none";
+  return "interior";
+}
+
 export interface MotionChoreography {
   id: string;
   name: string;
@@ -47,36 +56,69 @@ export interface MotionChoreography {
   description: string;
 }
 
-export const ARCHITECTURAL_CHOREOGRAPHIES: MotionChoreography[] = [
-  {
-    id: "drone_orbit",
-    name: "Drone Orbit",
-    badge: "ORBIT 360",
-    description: "Smooth 25° orbital arc around focal centroid",
-    promptSnippet: "Smooth 25-degree orbital drone arc around architectural focal centroid, maintaining strict perspective lines and dynamic parallax depth."
-  },
+export const INTERIOR_CHOREOGRAPHIES: MotionChoreography[] = [
   {
     id: "dolly_in",
-    name: "Slow Dolly In",
+    name: "Room Dolly Glide",
     badge: "DOLLY IN",
-    description: "Eye-level forward glide with +3% focal zoom",
-    promptSnippet: "Steady forward camera dolly in at eye level (+3% focal zoom), gliding smoothly across the floor towards the architectural focal point."
+    description: "Eye-level forward glide through interior space",
+    promptSnippet: "Steady forward camera dolly in at eye level (+3% focal zoom), gliding smoothly across the interior floor towards the focal room feature."
   },
   {
     id: "pedestal_up",
-    name: "Window Pedestal",
+    name: "Ceiling & Window Reveal",
     badge: "PEDESTAL UP",
-    description: "Vertical reveal from floor reflection to ceiling",
-    promptSnippet: "Vertical jib pedestal reveal moving upwards from ground-level floor reflections to high-ceiling roofline, revealing expansive volume."
+    description: "Vertical reveal from floor finish to ceiling beams",
+    promptSnippet: "Vertical jib pedestal reveal moving smoothly upward from hardwood floor reflections to high-ceiling millwork and natural window light."
+  },
+  {
+    id: "interior_pan",
+    name: "Wide Room Parallax",
+    badge: "ROOM PAN",
+    description: "Slow horizontal parallax sweep across interior layout",
+    promptSnippet: "Slow lateral camera slide across the interior room maintaining strict 2-point vertical lines and realistic window dynamic range."
   },
   {
     id: "atmospheric_drift",
-    name: "Atmospheric Drift",
-    badge: "ATMOSPHERIC DRIFT",
-    description: "Ambient breeze, curtain flutter, and water ripples",
-    promptSnippet: "Subtle wind drift, slow curtain flutter, gentle ripples across water surfaces, ambient dust motes catching natural architectural light."
+    name: "Soft Daylight Drift",
+    badge: "DAYLIGHT DRIFT",
+    description: "Sheer curtain flutter & warm interior sun rays",
+    promptSnippet: "Subtle natural breeze, gentle sheer curtain flutter near open windows, warm sun shafts shifting across wood and stone interior surfaces."
   }
 ];
+
+export const EXTERIOR_CHOREOGRAPHIES: MotionChoreography[] = [
+  {
+    id: "drone_orbit",
+    name: "Drone Facade Orbit",
+    badge: "ORBIT 360",
+    description: "Smooth 25° orbital arc around exterior elevation",
+    promptSnippet: "Smooth 25-degree orbital drone arc around exterior architectural facade, maintaining strict vertical lines and crisp landscaping parallax."
+  },
+  {
+    id: "exterior_approach",
+    name: "Approach Glide",
+    badge: "APPROACH",
+    description: "Low-angle forward glide toward main entry",
+    promptSnippet: "Smooth cinematic approach glide along the walkway toward the exterior elevation with balanced sky exposure and natural light depth."
+  },
+  {
+    id: "crane_reveal",
+    name: "Elevation Crane Up",
+    badge: "CRANE REVEAL",
+    description: "Ascending drone crane over roofline & yard",
+    promptSnippet: "Ascending aerial crane reveal rising smoothly from hardscape level over the roofline to reveal surrounding trees, pool, and horizon sky."
+  },
+  {
+    id: "exterior_drift",
+    name: "Foliage & Sky Drift",
+    badge: "SKY DRIFT",
+    description: "Natural breeze in foliage, clouds & pool water",
+    promptSnippet: "Gentle wind swaying landscaping trees and ornamental grasses, subtle cloud drift overhead, soft ripples across pool or patio water features."
+  }
+];
+
+export const ARCHITECTURAL_CHOREOGRAPHIES: MotionChoreography[] = INTERIOR_CHOREOGRAPHIES;
 
 export const PORTRAIT_CHOREOGRAPHIES: MotionChoreography[] = [
   {
@@ -140,44 +182,62 @@ export const UNIVERSAL_CHOREOGRAPHIES: MotionChoreography[] = [
   }
 ];
 
-// Default alias for backwards compatibility
-export const MOTION_CHOREOGRAPHIES = ARCHITECTURAL_CHOREOGRAPHIES;
+export const BLANK_CHOREOGRAPHIES = UNIVERSAL_CHOREOGRAPHIES;
+export const MOTION_CHOREOGRAPHIES = INTERIOR_CHOREOGRAPHIES;
 
-export function getChoreographiesForDomain(domain: StudioDomain = 'arch'): MotionChoreography[] {
-  switch (domain) {
+export function getChoreographiesForDomain(domain: string = 'interior'): MotionChoreography[] {
+  const normalized = normalizeStudioDomain(domain);
+  switch (normalized) {
+    case 'exterior':
+      return EXTERIOR_CHOREOGRAPHIES;
     case 'portrait':
       return PORTRAIT_CHOREOGRAPHIES;
-    case 'universal':
-      return UNIVERSAL_CHOREOGRAPHIES;
-    case 'arch':
+    case 'none':
+      return BLANK_CHOREOGRAPHIES;
+    case 'interior':
     default:
-      return ARCHITECTURAL_CHOREOGRAPHIES;
+      return INTERIOR_CHOREOGRAPHIES;
   }
 }
 
 export const DOMAIN_DEFAULTS = {
-  arch: {
-    name: "Architectural & Real Estate",
-    badge: "ARCH",
-    description: "Perspective alignment, structural geometry, twilight blue hour, and materiality",
-    prompt: "Professional architectural enhancement: crisp structural geometry, true 2-point vertical lines, natural ambient light balance, rich material textures, clean noise reduction, and optimal interior/exterior dynamic range.",
-    systemInstruction: "You are an elite master architectural photographer and digital post-production specialist. Preserve straight verticals, natural material textures (concrete, timber, glass, stone), dynamic range balance between interior and sky, and authentic color temperatures without artificial warmth or lens distortion."
+  interior: {
+    name: "A) Interior",
+    shortLabel: "A) Interior",
+    badge: "INTERIOR",
+    description: "Interior architecture, window exposure balance, wood/stone materiality, and vertical alignment",
+    prompt: "Professional interior architectural enhancement: crisp 2-point vertical lines, balanced natural interior ambient light with clean exterior window pulls, rich wood, marble, and textile textures, and authentic color temperature.",
+    systemInstruction: "You are an elite master interior architectural photographer and digital post-production specialist. Preserve straight interior verticals, natural material textures (hardwood, stone, plaster, textiles, glass), balanced dynamic range between warm interior rooms and bright exterior windows, and authentic ambient light without artificial warmth or oversaturation."
+  },
+  exterior: {
+    name: "B) Exterior",
+    shortLabel: "B) Exterior",
+    badge: "EXTERIOR",
+    description: "Exterior facades, landscape foliage, natural sky/twilight balance, and structural geometry",
+    prompt: "Professional exterior & architectural facade enhancement: true vertical geometry, natural daylight or golden-hour sky fidelity, crisp roofing and siding detail, vibrant realistic landscaping and hardscapes, and clean shadow recovery.",
+    systemInstruction: "You are an elite master exterior architectural and real estate photographer. Preserve true structural verticals, crisp facade geometry, authentic stone, stucco, glass, and metal reflections, natural sky and twilight gradients, and realistic botanical greens without artificial CGI smoothing."
   },
   portrait: {
-    name: "Character & Portrait Studio",
+    name: "C) Portrait",
+    shortLabel: "C) Portrait",
     badge: "PORTRAIT",
-    description: "Skin tone fidelity, eye catchlights, hair separation, and studio lighting",
+    description: "Skin tone fidelity, eye catchlights, hair separation, and studio portrait lighting",
     prompt: "Master portrait photography: true-to-life skin tones, fine hair and eyelash detail, authentic iris catchlights, soft depth-of-field separation, clean studio contrast, and natural facial contours.",
     systemInstruction: "You are a world-class high-fashion and commercial portrait master editor (Richard Avedon / Annie Leibovitz studio discipline). Preserve genuine facial bone structure, pores, natural skin texture, iris color depth, and hair strand micro-detail. Never plasticize skin or distort facial proportions. Render authentic studio lighting (Rembrandt, softbox, butterfly) with flattering contrast."
   },
-  universal: {
-    name: "Universal Photography",
-    badge: "UNIVERSAL",
-    description: "Commercial clarity, balanced exposure, and natural color grading",
-    prompt: "Professional photo enhancement: studio-grade clarity, balanced dynamic range, rich natural colors, crisp details, clean noise reduction, and optimal exposure.",
-    systemInstruction: "You are a master professional photography editor. Your goal is to produce high-end commercial quality enhancements across diverse subjects (portraits, landscapes, architecture, street, products, and studio photos).\n\nCRITICAL CONSTRAINTS:\n1. Preserve natural textures, sharpness, and original subject identity without artificial artifacts.\n2. Balance highlights, midtones, and shadows for an optimal dynamic range.\n3. Correct color casts and white balance while maintaining authentic tones and vibrant colors.\n4. Enhance micro-contrast, edge sharpness, and clarity.\n5. Clean up noise and compression artifacts seamlessly.\n6. Follow the user's specific creative direction and instructions faithfully.\n\nOutput only the high-quality edited image."
+  none: {
+    name: "D) None / Blank Slate",
+    shortLabel: "D) Blank Slate",
+    badge: "BLANK SLATE",
+    description: "Zero injected identity framing — sends your exact prompt untouched with no hidden wrappers",
+    prompt: "",
+    systemInstruction: ""
   }
 } as const;
+
+export function getDomainDefault(domain?: string) {
+  return DOMAIN_DEFAULTS[normalizeStudioDomain(domain)];
+}
 
 export interface CharacterContextImage {
   id: string;
@@ -196,6 +256,134 @@ export interface ReferenceAnchor {
   preview?: string;
 }
 
+function estimateBase64Bytes(raw: string): number {
+  const idx = raw.indexOf(',');
+  const encoded = idx >= 0 ? raw.slice(idx + 1) : raw;
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+  return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding);
+}
+
+async function compressImageDataUrl(
+  rawInput: string,
+  maxEdge = 2048,
+  maxBytes = 2.2 * 1024 * 1024,
+  initialQuality = 0.88
+): Promise<{ dataUrl: string; mimeType: string; base64Data: string }> {
+  const inputMime = rawInput.match(/^data:([^;]+);base64,/i)?.[1] || 'image/jpeg';
+  const normalizedDataUrl = rawInput.startsWith('data:')
+    ? rawInput
+    : `data:${inputMime};base64,${rawInput}`;
+
+  if (typeof window === 'undefined' || inputMime.includes('svg')) {
+    const base64Data = normalizedDataUrl.includes(',')
+      ? normalizedDataUrl.split(',')[1]
+      : normalizedDataUrl;
+    return { dataUrl: normalizedDataUrl, mimeType: inputMime, base64Data };
+  }
+
+  const currentBytes = estimateBase64Bytes(normalizedDataUrl);
+  // Fast path: already compact JPEG/WebP/PNG well under budget
+  if (currentBytes <= maxBytes && (inputMime !== 'image/png' || currentBytes <= 900 * 1024)) {
+    const base64Data = normalizedDataUrl.split(',')[1] || '';
+    return { dataUrl: normalizedDataUrl, mimeType: inputMime, base64Data };
+  }
+
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const natW = img.naturalWidth || img.width;
+      const natH = img.naturalHeight || img.height;
+      if (!natW || !natH) {
+        const b64 = normalizedDataUrl.split(',')[1] || '';
+        resolve({ dataUrl: normalizedDataUrl, mimeType: inputMime, base64Data: b64 });
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        const b64 = normalizedDataUrl.split(',')[1] || '';
+        resolve({ dataUrl: normalizedDataUrl, mimeType: inputMime, base64Data: b64 });
+        return;
+      }
+
+      let edgeCap = maxEdge;
+      let candidateUrl = normalizedDataUrl;
+      const qualitySteps = [initialQuality, 0.78, 0.66, 0.54];
+
+      for (let pass = 0; pass < qualitySteps.length; pass++) {
+        const largest = Math.max(natW, natH);
+        const scale = largest > edgeCap ? edgeCap / largest : 1;
+        canvas.width = Math.max(1, Math.round(natW * scale));
+        canvas.height = Math.max(1, Math.round(natH * scale));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        candidateUrl = canvas.toDataURL('image/jpeg', qualitySteps[pass]);
+
+        if (estimateBase64Bytes(candidateUrl) <= maxBytes) {
+          break;
+        }
+        edgeCap = Math.max(768, Math.round(edgeCap * 0.78));
+      }
+
+      const base64Data = candidateUrl.split(',')[1] || '';
+      resolve({ dataUrl: candidateUrl, mimeType: 'image/jpeg', base64Data });
+    };
+    img.onerror = () => {
+      const b64 = normalizedDataUrl.split(',')[1] || '';
+      resolve({ dataUrl: normalizedDataUrl, mimeType: inputMime, base64Data: b64 });
+    };
+    img.src = normalizedDataUrl;
+  });
+}
+
+async function parseJsonResponse(res: Response): Promise<{ data: any; isNonJson: boolean }> {
+  const rawText = await res.text();
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { data: {}, isNonJson: false };
+  }
+  if (trimmed.startsWith('<')) {
+    return { data: null, isNonJson: true };
+  }
+  try {
+    return { data: JSON.parse(trimmed), isNonJson: false };
+  } catch {
+    return { data: null, isNonJson: true };
+  }
+}
+
+function isRetryableBeautifyError(status: number, errMsg: string, isNonJson: boolean): boolean {
+  const msg = errMsg.toLowerCase();
+  if (
+    status === 408 ||
+    status === 409 ||
+    status === 423 ||
+    status === 425 ||
+    status === 429 ||
+    status >= 500
+  ) {
+    return true;
+  }
+  if (
+    isNonJson &&
+    (status >= 500 || status === 429 || status === 408 || status === 200)
+  ) {
+    return true;
+  }
+  return (
+    msg.includes('upload verification is busy') ||
+    msg.includes('too many pending uploads') ||
+    msg.includes('retry shortly') ||
+    msg.includes('overloaded') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('temporarily') ||
+    msg.includes('timed out') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network')
+  );
+}
+
 export async function beautifyImage(
   base64Image: string, 
   prompt: string, 
@@ -209,21 +397,70 @@ export async function beautifyImage(
   veoOption: VeoOption = 'omni',
   imageModelOption: ImageModelOption = 'flash',
   characterContextImages?: CharacterContextImage[],
-  retries = 3,
+  retries = 4,
   videoModel: VideoModel = 'omni',
   choreography?: string,
   referenceAnchor?: ReferenceAnchor | null,
-  domain: StudioDomain = 'arch'
+  domain: StudioDomain = 'interior',
+  selectedModel?: string,
+  spicyApiKey?: string,
+  spicySize?: string,
+  spicyQuality?: string,
+  maxContextImages: number = 10,
+  swapMode: boolean = false,
+  promptInjections?: Partial<PromptInjectionsConfig>,
+  dressUpMode: boolean = false
 ) {
   if (typeof window !== 'undefined') {
-    const mimeType = base64Image.match(/data:([^;]+);base64,/)?.[1] || "image/jpeg";
-    const base64Data = base64Image.includes(",") ? base64Image.split(",")[1] : base64Image;
+    const cap = Math.max(1, Math.min(maxContextImages || 10, 10));
+
+    // Compress target image so it never exceeds SpicyAPI's 10 MB limit or HTTP body limits
+    let preparedTarget = base64Image
+      ? await compressImageDataUrl(base64Image, 2048, 2.2 * 1024 * 1024, 0.88)
+      : { dataUrl: '', mimeType: 'image/jpeg', base64Data: '' };
+
+    // Compress reference anchor if provided
+    let preparedAnchor: ReferenceAnchor | null | undefined = referenceAnchor;
+    if (referenceAnchor?.base64) {
+      const compressedAnchor = await compressImageDataUrl(
+        referenceAnchor.base64,
+        1280,
+        650 * 1024,
+        0.84
+      );
+      preparedAnchor = {
+        ...referenceAnchor,
+        base64: compressedAnchor.dataUrl,
+        mimeType: compressedAnchor.mimeType
+      };
+    }
+
+    // Compress context images (character / clothing refs)
+    const rawActiveRefs =
+      characterContextImages
+        ?.filter((c) => c && (c.base64 || (c as any).base64Data) && c.enabled !== false)
+        .slice(0, cap) || [];
+
+    let preparedRefs = await Promise.all(
+      rawActiveRefs.map(async (c) => {
+        const raw = c.base64 || (c as any).base64Data;
+        const compressed = await compressImageDataUrl(raw, 1280, 650 * 1024, 0.84);
+        return {
+          ...c,
+          base64: compressed.dataUrl,
+          mimeType: compressed.mimeType
+        };
+      })
+    );
 
     // Determine target model
-    let modelName = MODELS.IMAGE_GEN_HQ;
+    let modelName = selectedModel || MODELS.IMAGE_GEN_HQ;
+    if (modelName === 'gemini-3.1-flash-image' || modelName === 'gemini-3.1-flash-image-preview') {
+      modelName = MODELS.IMAGE_GEN_HQ;
+    }
     if (mediaType === 'video') {
-      modelName = MODELS.OMNI_1_1;
-    } else {
+      modelName = videoModel || MODELS.OMNI_1_1;
+    } else if (!selectedModel) {
       if (imageModelOption === 'lite') {
         modelName = MODELS.IMAGE_GEN_BASIC;
       } else {
@@ -231,51 +468,92 @@ export async function beautifyImage(
       }
     }
 
+    const buildBodyJson = () =>
+      JSON.stringify({
+        base64Data: preparedTarget.base64Data,
+        mimeType: preparedTarget.mimeType,
+        prompt,
+        resolution,
+        model: modelName,
+        selectedModel: selectedModel || modelName,
+        aspectRatio,
+        systemInstruction,
+        tier,
+        opMode,
+        mediaType,
+        veoOption,
+        videoModel: videoModel || (veoOption as any) || 'omni',
+        choreography,
+        referenceAnchor: preparedAnchor,
+        imageModelOption,
+        domain,
+        spicyApiKey,
+        spicySize,
+        spicyQuality,
+        maxContextImages: cap,
+        swapMode,
+        dressUpMode,
+        promptInjections,
+        characterContextImages: preparedRefs
+      });
+
+    let bodyJson = buildBodyJson();
+    // Adaptive pass if target + up to 10 refs still exceed 6.5 MB JSON payload
+    if (bodyJson.length > 6.5 * 1024 * 1024) {
+      if (preparedTarget.dataUrl) {
+        preparedTarget = await compressImageDataUrl(
+          preparedTarget.dataUrl,
+          1600,
+          1.4 * 1024 * 1024,
+          0.78
+        );
+      }
+      if (preparedAnchor?.base64) {
+        const cAnchor = await compressImageDataUrl(preparedAnchor.base64, 1024, 360 * 1024, 0.76);
+        preparedAnchor = { ...preparedAnchor, base64: cAnchor.dataUrl, mimeType: cAnchor.mimeType };
+      }
+      if (preparedRefs.length > 0) {
+        preparedRefs = await Promise.all(
+          preparedRefs.map(async (r) => {
+            const cr = await compressImageDataUrl(r.base64, 1024, 360 * 1024, 0.76);
+            return { ...r, base64: cr.dataUrl, mimeType: cr.mimeType };
+          })
+        );
+      }
+      bodyJson = buildBodyJson();
+    }
+
     let lastError: any = null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         if (attempt > 0) {
-          // Exponential backoff with jitter
-          const delay = Math.min(1000 * Math.pow(2, attempt - 1) + Math.random() * 800, 8000);
+          // Exponential backoff with jitter so SpicyAPI upload verification queue can clear
+          const delay = Math.min(1500 * Math.pow(2, attempt - 1) + Math.random() * 900, 12000);
           await new Promise(r => setTimeout(r, delay));
         }
 
         const res = await fetch('/api/beautify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            base64Data,
-            mimeType,
-            prompt,
-            resolution,
-            model: modelName,
-            aspectRatio,
-            systemInstruction,
-            tier,
-            opMode,
-            mediaType,
-            veoOption,
-            videoModel: videoModel || (veoOption as any) || 'omni',
-            choreography,
-            referenceAnchor,
-            imageModelOption,
-            domain,
-            characterContextImages: characterContextImages?.filter(c => c && (c.base64 || (c as any).base64Data) && c.enabled !== false)
-          })
+          body: bodyJson
         });
 
-        if (!res.ok) {
-          const errorData = await res.json().catch(() => ({}));
-          const errMsg = errorData.error || `HTTP error! status: ${res.status}`;
-          // If it's a rate limit or 5xx server glitch, allow retry
-          if (res.status === 429 || res.status >= 500 || errMsg.includes('overloaded') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+        const { data, isNonJson } = await parseJsonResponse(res);
+
+        if (!res.ok || isNonJson || !data) {
+          const errMsg = isNonJson
+            ? res.status === 413
+              ? 'Image payload exceeded server size limit (HTTP 413). Try fewer or smaller reference images.'
+              : `Server returned an unexpected HTML/non-JSON response (HTTP ${res.status}).`
+            : data?.error || `HTTP error! status: ${res.status}`;
+
+          if (attempt < retries && isRetryableBeautifyError(res.status, errMsg, isNonJson)) {
             lastError = new Error(errMsg);
             continue;
           }
           throw new Error(errMsg);
         }
 
-        const data = await res.json();
         if (data.pending && data.operationName) {
           // If server-side polling timed out, continue polling on client
           let attempts = 0;
@@ -287,16 +565,16 @@ export async function beautifyImage(
               body: JSON.stringify({ operationName: data.operationName })
             });
             if (statusRes.ok) {
-              const statusData = await statusRes.json();
-              if (statusData.done && statusData.response?.generatedVideos?.[0]?.video?.uri) {
+              const { data: statusData } = await parseJsonResponse(statusRes);
+              if (statusData?.done && statusData.response?.generatedVideos?.[0]?.video?.uri) {
                  const downloadRes = await fetch('/api/video-download', {
                    method: 'POST',
                    headers: { 'Content-Type': 'application/json' },
                    body: JSON.stringify({ uri: statusData.response.generatedVideos[0].video.uri })
                  });
                  if (downloadRes.ok) {
-                   const downloadData = await downloadRes.json();
-                   return downloadData.base64;
+                   const { data: downloadData } = await parseJsonResponse(downloadRes);
+                   if (downloadData?.base64) return downloadData.base64;
                  }
               }
             }
@@ -307,7 +585,11 @@ export async function beautifyImage(
         return data.base64;
       } catch (err: any) {
         lastError = err;
-        if (attempt === retries) throw err;
+        const msg = err?.message || String(err);
+        if (attempt < retries && isRetryableBeautifyError(0, msg, false)) {
+          continue;
+        }
+        throw err;
       }
     }
     throw lastError || new Error("Failed after retries");
@@ -317,50 +599,78 @@ export async function beautifyImage(
   throw new Error("SDK calls should be proxied through API routes context");
 }
 
-export async function analyzeImage(base64Image: string) {
+export interface AnalysisResponse {
+  text: string;
+  critique?: string;
+  suggestions?: string[];
+}
+
+export async function analyzeImage(
+  base64Image: string,
+  analyzeSystemPrompt?: string
+): Promise<AnalysisResponse> {
   if (typeof window !== 'undefined') {
-    const mimeType = base64Image.match(/data:([^;]+);base64,/)?.[1] || "image/jpeg";
-    const base64Data = base64Image.includes(",") ? base64Image.split(",")[1] : base64Image;
+    const compressed = await compressImageDataUrl(base64Image, 1600, 1.8 * 1024 * 1024, 0.85);
 
     const res = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        base64Data,
-        mimeType,
-        model: MODELS.IMAGE_GEN_BASIC
+        base64Data: compressed.base64Data,
+        mimeType: compressed.mimeType,
+        model: "gemini-4-hydrogen",
+        systemPrompt: analyzeSystemPrompt
       })
     });
 
-    if (!res.ok) {
-      const error = await res.json();
-      throw new Error(error.error || `HTTP error! status: ${res.status}`);
+    const { data, isNonJson } = await parseJsonResponse(res);
+    if (!res.ok || isNonJson || !data) {
+      const msg = isNonJson
+        ? `Analysis endpoint returned non-JSON response (HTTP ${res.status})`
+        : data?.error || `HTTP error! status: ${res.status}`;
+      throw new Error(msg);
     }
 
-    const data = await res.json();
-    return data.text;
+    return {
+      text: data.text || "No analysis returned",
+      critique: data.critique || data.text,
+      suggestions: Array.isArray(data.suggestions) ? data.suggestions : []
+    };
   }
   
   if (!ai) throw new Error("AI not initialized on server");
   throw new Error("SDK calls should be proxied through API routes context");
 }
 
-export async function improvePrompt(rawPrompt: string, mode: 'create' | 'edit' = 'create', category: string = 'general'): Promise<string> {
+export async function improvePrompt(
+  rawPrompt: string,
+  mode: 'create' | 'edit' = 'create',
+  category: string = 'general',
+  improvePromptSystemPrompt?: string
+): Promise<string> {
   if (typeof window !== 'undefined') {
     const res = await fetch('/api/improve-prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: rawPrompt, mode, category })
+      body: JSON.stringify({
+        prompt: rawPrompt,
+        mode,
+        category,
+        systemInstruction: improvePromptSystemPrompt
+      })
     });
 
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({}));
-      throw new Error(error.error || `HTTP error! status: ${res.status}`);
+    const { data, isNonJson } = await parseJsonResponse(res);
+    if (!res.ok || isNonJson || !data) {
+      const msg = isNonJson
+        ? `Prompt improver returned non-JSON response (HTTP ${res.status})`
+        : data?.error || `HTTP error! status: ${res.status}`;
+      throw new Error(msg);
     }
 
-    const data = await res.json();
     return data.improvedPrompt || rawPrompt;
   }
   return rawPrompt;
 }
+
 

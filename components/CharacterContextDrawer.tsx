@@ -1,42 +1,55 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { 
-  X, 
-  Upload, 
-  Trash2, 
-  User, 
-  Sparkles, 
-  Check, 
-  Info, 
-  Layers, 
-  Plus, 
-  Eye, 
-  RotateCcw,
-  CheckCircle2
+import {
+  X,
+  Trash2,
+  User,
+  Info,
+  Plus,
+  CheckCircle2,
+  FolderPlus,
+  Upload,
+  Loader2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { CharacterContextImage } from '@/lib/gemini';
+import type { CharacterProfile, CharacterVaultRef } from '@/lib/characterVault';
+
+interface VaultController {
+  profiles: CharacterProfile[];
+  activeProfileId: string;
+  setActiveProfileId: (id: string) => void;
+  createProfile: (name: string, notes?: string) => string;
+  deleteProfile: (id: string) => void;
+  profileRefs: CharacterVaultRef[];
+  uploadVaultFiles: (files: FileList | File[], cap?: number) => Promise<void>;
+  toggleRefEnabled: (id: string) => void;
+  updateVaultRefLabel: (id: string, label: string) => void;
+  removeVaultRef: (id: string) => void;
+  selectTopRefs: (count: number) => void;
+  clearSelectedRefs: () => void;
+  clearProfileRefs: () => void;
+  isUploadingRefs: boolean;
+}
 
 interface CharacterContextDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   characterContextImages: CharacterContextImage[];
-  setCharacterContextImages: React.Dispatch<React.SetStateAction<CharacterContextImage[]>>;
+  setCharacterContextImages: React.Dispatch<
+    React.SetStateAction<CharacterContextImage[]>
+  >;
   characterContextEnabled: boolean;
   setCharacterContextEnabled: (enabled: boolean) => void;
   characterName: string;
   setCharacterName: (name: string) => void;
   characterNotes: string;
   setCharacterNotes: (notes: string) => void;
+  maxContextImages?: number;
+  activeModelName?: string;
+  vault?: VaultController;
 }
-
-const DEFAULT_SLOT_LABELS = [
-  "Primary Face / Headshot",
-  "3/4 Profile Angle",
-  "Full Body / Build",
-  "Expression / Alternate View"
-];
 
 export const CharacterContextDrawer: React.FC<CharacterContextDrawerProps> = ({
   isOpen,
@@ -48,132 +61,107 @@ export const CharacterContextDrawer: React.FC<CharacterContextDrawerProps> = ({
   characterName,
   setCharacterName,
   characterNotes,
-  setCharacterNotes
+  setCharacterNotes,
+  maxContextImages = 10,
+  activeModelName = 'Active Engine',
+  vault
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [targetSlotIndex, setTargetSlotIndex] = useState<number | null>(null);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [showNewProfileInput, setShowNewProfileInput] = useState(false);
 
-  const activeCount = characterContextImages.filter(img => img.enabled !== false).length;
+  const enabledItems = characterContextImages.filter((img) => img.enabled !== false);
+  const activeCount = Math.min(enabledItems.length, maxContextImages);
+  const totalCount = characterContextImages.length;
 
-  const handleFileUpload = async (files: FileList | File[], slotIndex?: number) => {
-    const fileList = Array.from(files).filter(f => f.type.startsWith('image/'));
+  const handleBulkUpload = async (files: FileList | File[]) => {
+    if (vault) {
+      await vault.uploadVaultFiles(files, maxContextImages);
+      setCharacterContextEnabled(true);
+      return;
+    }
+
+    const fileList = Array.from(files).filter((f) => f.type.startsWith('image/'));
     if (fileList.length === 0) return;
 
-    const readAsBase64 = (file: File): Promise<{ base64: string; mimeType: string; name: string }> => {
-      return new Promise((resolve, reject) => {
+    const readAsBase64 = (
+      file: File
+    ): Promise<{ base64: string; mimeType: string; name: string }> =>
+      new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = () =>
           resolve({
             base64: reader.result as string,
             mimeType: file.type || 'image/jpeg',
             name: file.name
           });
-        };
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-    };
 
-    if (slotIndex !== undefined && slotIndex >= 0 && slotIndex < 4 && fileList[0]) {
-      const data = await readAsBase64(fileList[0]);
-      setCharacterContextImages(prev => {
-        const next = [...prev];
-        while (next.length <= slotIndex) {
-          next.push({
-            id: crypto.randomUUID(),
-            label: DEFAULT_SLOT_LABELS[next.length] || `Reference ${next.length + 1}`,
-            base64: '',
-            enabled: true
-          });
-        }
-        next[slotIndex] = {
-          id: next[slotIndex]?.id || crypto.randomUUID(),
-          name: data.name,
-          label: next[slotIndex]?.label || DEFAULT_SLOT_LABELS[slotIndex] || `Reference ${slotIndex + 1}`,
-          base64: data.base64,
-          mimeType: data.mimeType,
-          enabled: true
-        };
-        return next;
-      });
-      setCharacterContextEnabled(true);
-      return;
-    }
-
-    // Bulk upload up to 4
     const newItems: CharacterContextImage[] = [];
-    for (let i = 0; i < Math.min(4, fileList.length); i++) {
+    for (let i = 0; i < fileList.length; i++) {
       const data = await readAsBase64(fileList[i]);
       newItems.push({
         id: crypto.randomUUID(),
         name: data.name,
-        label: DEFAULT_SLOT_LABELS[i] || `Reference ${i + 1}`,
+        label: data.name.replace(/\.[^/.]+$/, '') || `Ref ${totalCount + i + 1}`,
         base64: data.base64,
         mimeType: data.mimeType,
-        enabled: true
+        enabled: enabledItems.length + i < maxContextImages
       });
     }
 
-    setCharacterContextImages(newItems);
+    setCharacterContextImages((prev) => [...prev, ...newItems]);
     setCharacterContextEnabled(true);
   };
 
-  const handleSlotClick = (index: number) => {
-    setTargetSlotIndex(index);
-    fileInputRef.current?.click();
+  const toggleItem = (id: string) => {
+    if (vault) {
+      vault.toggleRefEnabled(id);
+      return;
+    }
+    setCharacterContextImages((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, enabled: item.enabled === false } : item
+      )
+    );
   };
 
-  const removeSlotImage = (index: number) => {
-    setCharacterContextImages(prev => {
-      const next = [...prev];
-      if (next[index]) {
-        next.splice(index, 1);
-      }
-      return next;
-    });
+  const removeItem = (id: string) => {
+    if (vault) {
+      vault.removeVaultRef(id);
+      return;
+    }
+    setCharacterContextImages((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const toggleSlotEnabled = (index: number) => {
-    setCharacterContextImages(prev => {
-      const next = [...prev];
-      if (next[index]) {
-        next[index] = {
-          ...next[index],
-          enabled: next[index].enabled === false ? true : false
-        };
-      }
-      return next;
-    });
-  };
-
-  const updateSlotLabel = (index: number, label: string) => {
-    setCharacterContextImages(prev => {
-      const next = [...prev];
-      if (next[index]) {
-        next[index] = {
-          ...next[index],
-          label
-        };
-      }
-      return next;
-    });
+  const updateLabel = (id: string, label: string) => {
+    if (vault) {
+      vault.updateVaultRefLabel(id, label);
+      return;
+    }
+    setCharacterContextImages((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, label } : item))
+    );
   };
 
   const clearAll = () => {
-    setCharacterContextImages([]);
-    setCharacterName('');
-    setCharacterNotes('');
+    if (vault) {
+      vault.clearProfileRefs();
+    } else {
+      setCharacterContextImages([]);
+    }
   };
 
-  // Ensure we display 4 distinct slots in the UI
-  const slots = Array.from({ length: 4 }).map((_, i) => {
-    const existing = characterContextImages[i];
-    return {
-      index: i,
-      defaultLabel: DEFAULT_SLOT_LABELS[i],
-      data: existing && existing.base64 ? existing : null
-    };
-  });
+  const handleCreateProfile = () => {
+    if (!vault || !newProfileName.trim()) return;
+    vault.createProfile(newProfileName.trim(), '');
+    setNewProfileName('');
+    setShowNewProfileInput(false);
+  };
+
+  let enabledRunningIndex = 0;
 
   return (
     <AnimatePresence>
@@ -192,67 +180,63 @@ export const CharacterContextDrawer: React.FC<CharacterContextDrawerProps> = ({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-            className="fixed top-0 right-0 h-full w-full max-w-lg bg-white shadow-2xl z-50 flex flex-col border-l border-border"
+            className="fixed top-0 right-0 h-full w-full max-w-xl bg-white z-50 flex flex-col border-l border-border"
           >
-            {/* Hidden file input */}
             <input
               type="file"
               ref={fileInputRef}
               accept="image/*"
+              multiple
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) {
-                  handleFileUpload(e.target.files, targetSlotIndex !== null ? targetSlotIndex : undefined);
+                  handleBulkUpload(e.target.files);
                   e.target.value = '';
                 }
               }}
             />
 
             {/* Header */}
-            <div className="p-5 sm:p-6 border-b border-border flex items-center justify-between bg-black text-white">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-white">
+            <div className="p-5 border-b border-border flex items-center justify-between bg-black text-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-white shrink-0">
                   <User size={18} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="text-xs font-black uppercase tracking-widest text-white">
-                      Character Anchors
+                      Character Reference Vault
                     </h2>
-                    <span className="bg-white/20 text-white text-[8px] font-black px-2 py-0.5 rounded-full uppercase tracking-tight">
-                      Up to 4
-                    </span>
                   </div>
-                  <p className="text-[10px] text-gray-400 font-medium">
-                    Preserve subject likeness across batch generation & single edits
+                  <p className="text-[10px] font-mono tabular-nums text-gray-400 truncate">
+                    IndexedDB Pool · {totalCount} Saved · Up to {maxContextImages} Active for{' '}
+                    {activeModelName}
                   </p>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={onClose}
-                className="p-2 hover:bg-white/10 text-gray-400 hover:text-white rounded-xl transition-all cursor-pointer"
+                className="p-2 hover:bg-white/10 text-gray-400 hover:text-white rounded-xl transition-all cursor-pointer shrink-0"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* Content Body */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-              {/* Master Consistency Switch */}
-              <div className="p-4 rounded-2xl bg-gray-50 border border-border flex items-center justify-between">
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* Master Injection Switch */}
+              <div className="p-3.5 rounded-xl bg-gray-50 border border-border flex items-center justify-between">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-black uppercase tracking-wider text-black">
-                      Character Likeness Lock
+                      Character Context Injection
                     </span>
-                    {activeCount > 0 && characterContextEnabled && (
-                      <span className="inline-flex items-center gap-1 text-[8px] font-black bg-black text-white px-2 py-0.5 rounded-full uppercase">
-                        <CheckCircle2 size={9} /> {activeCount} Active
-                      </span>
-                    )}
+                    <span className="text-[10px] font-mono tabular-nums text-gray-500">
+                      · {activeCount}/{maxContextImages} Active
+                    </span>
                   </div>
-                  <p className="text-[10px] text-gray-500 font-medium">
-                    Automatically inject reference images into batches and edit prompts.
+                  <p className="text-[10px] text-gray-500">
+                    Sends checked identity angles separately from your Target Images queue.
                   </p>
                 </div>
                 <button
@@ -268,169 +252,265 @@ export const CharacterContextDrawer: React.FC<CharacterContextDrawerProps> = ({
                 </button>
               </div>
 
-              {/* Character Identity Info */}
-              <div className="space-y-2.5 p-4 rounded-2xl bg-gray-50 border border-border">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-text-muted">
-                    Subject Profile
-                  </label>
-                  {characterContextImages.length > 0 && (
+              {/* Saved Character Profile Selector */}
+              {vault && (
+                <div className="p-3.5 rounded-xl bg-gray-50 border border-border space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase tracking-[0.18em] text-text-muted">
+                      Character Profiles
+                    </span>
                     <button
-                      onClick={clearAll}
-                      className="text-[9px] font-bold text-gray-400 hover:text-red-600 flex items-center gap-1 uppercase transition-colors cursor-pointer"
+                      type="button"
+                      onClick={() => setShowNewProfileInput(!showNewProfileInput)}
+                      className="text-[10px] font-bold text-black hover:text-accent flex items-center gap-1 uppercase cursor-pointer"
                     >
-                      <Trash2 size={11} /> Clear All
+                      <FolderPlus size={12} />
+                      <span>New Profile</span>
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                <div className="space-y-2">
-                  <input
-                    type="text"
-                    value={characterName}
-                    onChange={(e) => setCharacterName(e.target.value)}
-                    placeholder="Character Name (e.g. Tad Craig / Lead Agent)"
-                    className="w-full px-3 py-2 text-xs bg-white border border-border rounded-xl font-medium focus:outline-hidden focus:border-black transition-colors"
-                  />
-                  <textarea
-                    rows={2}
-                    value={characterNotes}
-                    onChange={(e) => setCharacterNotes(e.target.value)}
-                    placeholder="Likeness notes: (e.g. 35yo male, athletic build, short brown hair, tailored navy suit)"
-                    className="w-full p-2.5 text-xs bg-white border border-border rounded-xl font-medium focus:outline-hidden focus:border-black transition-colors resize-none"
-                  />
-                </div>
-              </div>
-
-              {/* 4 Image Slots */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-text-muted">
-                    Reference Anchors
-                  </label>
-                  <span className="text-[9px] text-gray-400 font-bold uppercase tracking-tight">
-                    {activeCount} of 4 Ready
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {slots.map((slot) => {
-                    const item = slot.data;
-                    return (
-                      <div
-                        key={slot.index}
-                        className={`relative rounded-2xl border transition-all overflow-hidden flex flex-col ${
-                          item 
-                            ? (item.enabled !== false ? 'border-border bg-white shadow-xs' : 'border-gray-200 bg-gray-50 opacity-60')
-                            : 'border-dashed border-gray-300 bg-gray-50/50 hover:bg-gray-100 hover:border-gray-400 cursor-pointer'
-                        }`}
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={vault.activeProfileId}
+                      onChange={(e) => vault.setActiveProfileId(e.target.value)}
+                      className="flex-1 px-3 py-2 text-xs font-bold bg-white border border-border rounded-xl focus:outline-hidden focus:border-black"
+                    >
+                      {vault.profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    {vault.profiles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => vault.deleteProfile(vault.activeProfileId)}
+                        className="p-2 text-gray-400 hover:text-red-600 border border-border rounded-xl bg-white cursor-pointer"
+                        title="Delete Current Profile"
                       >
-                        {item ? (
-                          <div className="flex flex-col h-full">
-                            {/* Thumbnail Area */}
-                            <div className="relative aspect-4/3 w-full bg-black/5 overflow-hidden group">
-                              <img
-                                src={item.base64}
-                                alt={item.label || `Reference ${slot.index + 1}`}
-                                className="w-full h-full object-cover"
-                              />
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
 
-                              {/* Slot Tag */}
-                              <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/70 backdrop-blur-xs text-white rounded-md text-[8px] font-black uppercase tracking-wider">
-                                Slot {slot.index + 1}
-                              </div>
+                  {showNewProfileInput && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={newProfileName}
+                        onChange={(e) => setNewProfileName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCreateProfile();
+                        }}
+                        placeholder="Profile name (e.g. Sarah Headshots)"
+                        className="flex-1 px-3 py-1.5 text-xs bg-white border border-border rounded-lg focus:outline-hidden focus:border-black"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCreateProfile}
+                        className="px-3 py-1.5 bg-black text-white rounded-lg text-[10px] font-bold uppercase cursor-pointer"
+                      >
+                        Create
+                      </button>
+                    </div>
+                  )}
 
-                              {/* Hover actions */}
-                              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                                <button
-                                  onClick={() => handleSlotClick(slot.index)}
-                                  className="p-1.5 bg-white/20 hover:bg-white/40 text-white rounded-lg text-[9px] font-bold uppercase transition-colors cursor-pointer"
-                                  title="Replace Image"
-                                >
-                                  Replace
-                                </button>
-                                <button
-                                  onClick={() => removeSlotImage(slot.index)}
-                                  className="p-1.5 bg-red-500/80 hover:bg-red-600 text-white rounded-lg transition-colors cursor-pointer"
-                                  title="Remove Image"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Slot Meta & Controls */}
-                            <div className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                              <input
-                                type="text"
-                                value={item.label || slot.defaultLabel}
-                                onChange={(e) => updateSlotLabel(slot.index, e.target.value)}
-                                className="w-full text-[10px] font-bold text-gray-800 bg-transparent border-b border-transparent hover:border-gray-300 focus:border-black focus:outline-hidden py-0.5 truncate"
-                                placeholder={slot.defaultLabel}
-                              />
-                              <div className="flex items-center justify-between pt-1">
-                                <label className="flex items-center gap-1.5 cursor-pointer text-[9px] font-bold text-gray-600 select-none">
-                                  <input
-                                    type="checkbox"
-                                    checked={item.enabled !== false}
-                                    onChange={() => toggleSlotEnabled(slot.index)}
-                                    className="rounded-sm accent-black"
-                                  />
-                                  <span>Active</span>
-                                </label>
-                                <button
-                                  onClick={() => handleSlotClick(slot.index)}
-                                  className="text-[9px] font-bold text-gray-400 hover:text-black uppercase transition-colors cursor-pointer"
-                                >
-                                  Change
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div 
-                            onClick={() => handleSlotClick(slot.index)}
-                            className="p-4 flex flex-col items-center justify-center text-center gap-1.5 aspect-4/3"
-                          >
-                            <div className="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center text-gray-400 group-hover:scale-110 transition-transform">
-                              <Plus size={14} />
-                            </div>
-                            <div>
-                              <p className="text-[10px] font-black uppercase tracking-wider text-gray-700">
-                                Slot {slot.index + 1}
-                              </p>
-                              <p className="text-[8px] text-gray-400 font-bold uppercase tracking-tight">
-                                {slot.defaultLabel}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                  <div className="grid grid-cols-1 gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={characterName}
+                      onChange={(e) => setCharacterName(e.target.value)}
+                      placeholder="Subject Display Name"
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-border rounded-lg font-medium focus:outline-hidden focus:border-black"
+                    />
+                    <textarea
+                      rows={2}
+                      value={characterNotes}
+                      onChange={(e) => setCharacterNotes(e.target.value)}
+                      placeholder="Optional physical consistency notes (hair color, jawline, facial hair, build)..."
+                      className="w-full p-2 text-xs bg-white border border-border rounded-lg font-medium focus:outline-hidden focus:border-black resize-none"
+                    />
+                  </div>
                 </div>
+              )}
+
+              {/* Upload Zone + Quick Budget Actions */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-mono tabular-nums text-[10px] text-gray-600 uppercase font-bold">
+                    Reference Pool · {activeCount} / {maxContextImages} Active · {totalCount} Stored
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {vault && totalCount > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => vault.selectTopRefs(Math.min(6, maxContextImages))}
+                          className="px-2 py-1 text-[9px] font-bold uppercase bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md cursor-pointer"
+                        >
+                          Select 6
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => vault.selectTopRefs(maxContextImages)}
+                          className="px-2 py-1 text-[9px] font-bold uppercase bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md cursor-pointer"
+                        >
+                          Max ({maxContextImages})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => vault.clearSelectedRefs()}
+                          className="px-2 py-1 text-[9px] font-bold uppercase bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-md cursor-pointer"
+                        >
+                          Uncheck
+                        </button>
+                      </>
+                    )}
+                    {totalCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAll}
+                        className="px-2 py-1 text-[9px] font-bold uppercase text-red-600 hover:bg-red-50 rounded-md cursor-pointer"
+                      >
+                        Delete All
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Add Reference Photos Button / Drop */}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={vault?.isUploadingRefs}
+                  className="w-full py-3.5 px-4 rounded-xl border-2 border-dashed border-gray-300 hover:border-black bg-gray-50 hover:bg-gray-100 flex items-center justify-center gap-2 text-xs font-bold text-gray-700 transition-colors cursor-pointer"
+                >
+                  {vault?.isUploadingRefs ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" />
+                      <span>Compressing &amp; Saving to IndexedDB Vault...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={15} />
+                      <span>Add Reference Photos (Upload 3–10+ Angles)</span>
+                    </>
+                  )}
+                </button>
+
+                {enabledItems.length > maxContextImages && (
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-800 font-medium">
+                    {enabledItems.length} checked — {activeModelName} accepts up to{' '}
+                    <span className="font-mono font-bold">{maxContextImages}</span> context
+                    images per job. The first {maxContextImages} checked photos will be sent.
+                  </div>
+                )}
+
+                {totalCount === 0 ? (
+                  <div className="p-6 rounded-xl border border-border bg-gray-50 text-center space-y-1.5">
+                    <Plus size={18} className="mx-auto text-gray-400" />
+                    <p className="text-xs font-bold text-gray-700">
+                      No Reference Photos in This Profile
+                    </p>
+                    <p className="text-[10px] text-gray-500">
+                      Upload 3 to 10 clear portraits/angles of your subject. They stay stored
+                      in your browser vault separately from your batch Target Images.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {characterContextImages.map((item) => {
+                      const isChecked = item.enabled !== false;
+                      const currentSlotOrder = isChecked ? ++enabledRunningIndex : null;
+                      const isOverBudget =
+                        currentSlotOrder !== null && currentSlotOrder > maxContextImages;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl border overflow-hidden flex flex-col transition-all ${
+                            isChecked && !isOverBudget
+                              ? 'border-black bg-white'
+                              : isOverBudget
+                                ? 'border-amber-300 bg-amber-50/40 opacity-80'
+                                : 'border-gray-200 bg-gray-50 opacity-60'
+                          }`}
+                        >
+                          <div
+                            onClick={() => toggleItem(item.id)}
+                            className="relative aspect-square bg-black/5 overflow-hidden group cursor-pointer"
+                          >
+                            <img
+                              src={item.base64}
+                              alt={item.label || 'Reference'}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute top-1.5 left-1.5 font-mono tabular-nums text-[9px] font-bold bg-black/75 text-white px-1.5 py-0.5 rounded">
+                              {currentSlotOrder !== null
+                                ? isOverBudget
+                                  ? `Wait #${currentSlotOrder}`
+                                  : `#${currentSlotOrder}`
+                                : 'Off'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeItem(item.id);
+                              }}
+                              className="absolute top-1.5 right-1.5 p-1 bg-black/70 hover:bg-red-600 text-white rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              title="Delete reference"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                          <div className="p-2 space-y-1">
+                            <input
+                              type="text"
+                              value={item.label || item.name || ''}
+                              onChange={(e) => updateLabel(item.id, e.target.value)}
+                              className="w-full text-[10px] font-bold text-gray-800 bg-transparent border-b border-transparent focus:border-black focus:outline-hidden truncate"
+                              placeholder="Angle label"
+                            />
+                            <label className="flex items-center gap-1.5 cursor-pointer text-[9px] font-bold text-gray-600 select-none">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleItem(item.id)}
+                                className="accent-black"
+                              />
+                              <span>{isChecked ? 'Included' : 'Excluded'}</span>
+                            </label>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Guidance Box */}
-              <div className="p-3.5 rounded-2xl bg-gray-50 border border-border text-gray-600 space-y-1.5">
+              <div className="p-3.5 rounded-xl bg-gray-50 border border-border text-gray-600 space-y-1">
                 <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-black">
                   <Info size={12} className="text-gray-500" />
-                  <span>How Anchors Work</span>
+                  <span>Reference Pool vs. Target Images</span>
                 </div>
-                <p className="text-[10px] text-gray-500 font-normal leading-relaxed">
-                  Uploaded reference photos guide Gemini to maintain matching face geometry, hairstyle, and body build across different prompts, multi-slide batches, and single image refinements.
+                <p className="text-[10px] text-gray-500 leading-relaxed">
+                  Photos in this Reference Vault define <strong>who</strong> appears in your
+                  outputs (up to {maxContextImages} context images for {activeModelName}).
+                  Target Images in your main batch grid define the scenes to be edited.
                 </p>
               </div>
             </div>
 
             {/* Footer */}
-            <div className="p-4 sm:p-5 border-t border-border bg-gray-50 flex items-center justify-between">
-              <div className="text-[10px] text-gray-500 font-medium">
-                {activeCount > 0 ? `${activeCount} anchor${activeCount > 1 ? 's' : ''} ready for generation` : 'No anchors uploaded'}
+            <div className="p-4 border-t border-border bg-gray-50 flex items-center justify-between">
+              <div className="text-[10px] font-mono tabular-nums text-gray-600 font-bold">
+                <CheckCircle2 size={12} className="inline mr-1 text-emerald-600" />
+                {activeCount} Active · {totalCount} In Profile
               </div>
               <button
                 onClick={onClose}
-                className="px-6 py-2.5 bg-black hover:bg-accent text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all shadow-md cursor-pointer"
+                className="px-5 py-2 bg-black hover:bg-accent text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
               >
                 Done
               </button>

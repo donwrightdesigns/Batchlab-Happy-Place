@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   History, 
   X, 
@@ -15,15 +15,67 @@ import {
   Loader2 
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { saveAs } from 'file-saver';
+import JSZip from 'jszip';
+import {
+  extensionFromMime,
+  resolveMediaBlob,
+  triggerBlobDownload
+} from '@/lib/download';
 import { 
   Batch, 
   MemoryItem, 
   getFullMemoryItem, 
+  getAllLocalImageDataEntries,
   clearMemory, 
   saveToMemory, 
   saveSystemInstruction 
 } from '@/lib/memory';
+
+async function convertImageBlobToJpeg(blob: Blob): Promise<Blob> {
+  const type = (blob.type || '').toLowerCase();
+  if (type === 'image/jpeg' || type === 'image/jpg' || type.startsWith('video/')) {
+    return blob;
+  }
+  if (!type.startsWith('image/')) {
+    return blob;
+  }
+  return new Promise<Blob>((resolve) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx || !canvas.width || !canvas.height) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(blob);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob(
+          (jpgBlob) => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(jpgBlob && jpgBlob.size > 0 ? jpgBlob : blob);
+          },
+          'image/jpeg',
+          0.94
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(blob);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(blob);
+    };
+    img.src = objectUrl;
+  });
+}
 
 interface HistorySidebarProps {
   setShowMemory: (show: boolean) => void;
@@ -59,6 +111,139 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
   isQuotaExceeded
 }) => {
   const importInputRef = useRef<HTMLInputElement>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
+
+  const handleExportAllEditsZip = async () => {
+    if (exportProgress) return;
+    setExportProgress('Scanning...');
+    const logId = addNetworkLog('ZIP Export', 'Collecting full-resolution edits from history & local cache...');
+    try {
+      const zip = new JSZip();
+      const seenIds = new Set<string>();
+      const localEntries = await getAllLocalImageDataEntries();
+      const localById = new Map(localEntries.map((entry) => [entry.id, entry]));
+
+      const exportQueue: Array<{
+        id: string;
+        title?: string;
+        mediaType?: 'image' | 'video';
+        directSource?: string;
+        fromMemory: boolean;
+      }> = [];
+
+      for (const item of memory) {
+        if (!item.id || seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        exportQueue.push({
+          id: item.id,
+          title: item.title,
+          mediaType: item.mediaType,
+          fromMemory: true
+        });
+      }
+
+      for (const entry of localEntries) {
+        if (!entry.id || seenIds.has(entry.id)) continue;
+        const source = entry.editedImage || entry.originalImage;
+        if (!source) continue;
+        seenIds.add(entry.id);
+        exportQueue.push({
+          id: entry.id,
+          directSource: source,
+          fromMemory: false
+        });
+      }
+
+      if (exportQueue.length === 0) {
+        updateNetworkLog(logId, 'error', 'No edits found to export.');
+        setExportProgress(null);
+        return;
+      }
+
+      let exportedCount = 0;
+      const usedFilenames = new Set<string>();
+
+      for (let i = 0; i < exportQueue.length; i++) {
+        const entry = exportQueue[i];
+        setExportProgress(`${i + 1}/${exportQueue.length}`);
+
+        let source = entry.directSource;
+        let isVideo = entry.mediaType === 'video';
+
+        if (entry.fromMemory) {
+          const full = await getFullMemoryItem(entry.id);
+          const localFallback = localById.get(entry.id);
+          source =
+            full?.editedImage ||
+            localFallback?.editedImage ||
+            full?.editedImageUrl ||
+            full?.editedThumbnail ||
+            full?.originalImage ||
+            localFallback?.originalImage ||
+            full?.originalImageUrl;
+          if (full?.mediaType === 'video') isVideo = true;
+        }
+
+        if (!source) continue;
+
+        const rawBlob = await resolveMediaBlob(source);
+        if (!rawBlob) continue;
+
+        if (source.startsWith('data:video/') || rawBlob.type.startsWith('video/')) {
+          isVideo = true;
+        }
+
+        const finalBlob = isVideo ? rawBlob : await convertImageBlobToJpeg(rawBlob);
+        const ext = isVideo
+          ? extensionFromMime(finalBlob.type, '.mp4')
+          : extensionFromMime(finalBlob.type, '.jpg');
+
+        const safeTitle = (entry.title || '')
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 40);
+        const shortId = entry.id.slice(0, 8);
+        const prefix = String(exportedCount + 1).padStart(2, '0');
+        let filename = safeTitle
+          ? `${prefix}_${safeTitle}_${shortId}${ext}`
+          : `${prefix}_edit_${shortId}${ext}`;
+
+        let dupIndex = 2;
+        while (usedFilenames.has(filename)) {
+          filename = safeTitle
+            ? `${prefix}_${safeTitle}_${shortId}_${dupIndex}${ext}`
+            : `${prefix}_edit_${shortId}_${dupIndex}${ext}`;
+          dupIndex++;
+        }
+        usedFilenames.add(filename);
+
+        zip.file(filename, finalBlob);
+        exportedCount++;
+      }
+
+      if (exportedCount === 0) {
+        updateNetworkLog(logId, 'error', 'No downloadable media found in edits.');
+        setExportProgress(null);
+        return;
+      }
+
+      setExportProgress('Zipping...');
+      const zipBlob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'STORE'
+      });
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      triggerBlobDownload(zipBlob, `individual_edits_${dateStamp}.zip`);
+      updateNetworkLog(logId, 'success', `Exported ${exportedCount} file${exportedCount === 1 ? '' : 's'} as ZIP.`);
+    } catch (err: any) {
+      console.error('Failed to export all edits ZIP:', err);
+      updateNetworkLog(logId, 'error', err?.message || 'Failed to build ZIP archive.');
+    } finally {
+      setExportProgress(null);
+    }
+  };
 
   return (
     <>
@@ -170,25 +355,61 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             <Download size={16} />
                           </button>
                           <button 
-                            className="p-3 bg-gray-50 rounded-2xl hover:bg-black hover:text-white transition-all border border-gray-100"
-                            title="Restore"
+                            className="p-3 bg-gray-50 rounded-2xl hover:bg-black hover:text-white transition-all border border-gray-100 cursor-pointer"
+                            title="Restore Session"
                             onClick={async () => {
                               const logId = addNetworkLog('Session Restore', `Restoring ${batch.title}...`);
                               const restoredImages: any[] = [];
                               for (const id of batch.imageIds) {
                                 const m = await getFullMemoryItem(id);
                                 if (m) {
+                                  const origSrc = m.originalImage || m.originalImageUrl || m.originalThumbnail || '';
+                                  const editSrc = m.editedImage || m.editedImageUrl || m.editedThumbnail || '';
+                                  const origPreview = origSrc ? await dataUrlToBlobUrl(origSrc) : '';
+                                  const editPreview = editSrc ? await dataUrlToBlobUrl(editSrc) : undefined;
+                                  const mediaType = m.mediaType || 'image';
+                                  const versions = [
+                                    {
+                                      id: 'original',
+                                      url: origPreview || editPreview || '',
+                                      prompt: 'Original raw photo',
+                                      timestamp: (m.timestamp || Date.now()) - 1000,
+                                      label: 'Original',
+                                      mediaType: 'image' as const,
+                                      sourceType: 'original' as const
+                                    },
+                                    ...(editPreview
+                                      ? [
+                                          {
+                                            id: 'v1',
+                                            url: editPreview,
+                                            prompt: m.finalPrompt || m.prompt || 'Restored result',
+                                            timestamp: m.timestamp || Date.now(),
+                                            label: 'v1',
+                                            mediaType,
+                                            sourceType: 'original' as const
+                                          }
+                                        ]
+                                      : [])
+                                  ];
                                   restoredImages.push({
                                     id: m.id,
-                                    file: new File([], 'Restored File'), 
-                                    preview: m.originalThumbnail || m.originalImage || '',
+                                    file: new File([], m.title || 'Restored File'),
+                                    preview: origPreview || editPreview || '',
                                     status: 'completed',
-                                    resultPreview: m.editedImage ? await dataUrlToBlobUrl(m.editedImage) : undefined,
+                                    result: editSrc || undefined,
+                                    resultPreview: editPreview,
                                     analysis: m.analysis,
                                     usedAnalysis: m.usedAnalysis,
                                     finalPrompt: m.finalPrompt || m.prompt,
+                                    reprocessPrompt: m.finalPrompt || m.prompt,
+                                    title: m.title,
+                                    textOverlay: m.textOverlay,
+                                    concept: m.concept,
                                     memoryId: m.id,
-                                    mediaType: m.mediaType
+                                    mediaType,
+                                    versions,
+                                    activeVersionId: editPreview ? 'v1' : 'original'
                                   });
                                 }
                               }
@@ -200,9 +421,9 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                                   saveSystemInstruction(batch.systemInstruction);
                                 }
                                 setShowMemory(false);
-                                updateNetworkLog(logId, 'success', 'Session restored.');
+                                updateNetworkLog(logId, 'success', `Restored ${restoredImages.length} photos from session.`);
                               } else {
-                                updateNetworkLog(logId, 'error', 'No images found.');
+                                updateNetworkLog(logId, 'error', 'No images found in this session.');
                               }
                             }}
                           >
@@ -236,14 +457,16 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                       <div className="mt-auto pt-6 border-t border-gray-50 flex items-center justify-between">
                         <button 
                           onClick={() => {
+                            const logId = addNetworkLog('Config Restore', `Restored prompt from ${batch.title}`);
                             if (batch.prompt) setPrompt(batch.prompt);
                             if (batch.systemInstruction) {
                               setSystemInstruction(batch.systemInstruction);
                               saveSystemInstruction(batch.systemInstruction);
                             }
-                            alert("Config restored.");
+                            updateNetworkLog(logId, 'success', 'Session prompt & config loaded.');
+                            setShowMemory(false);
                           }}
-                          className="text-[10px] font-black uppercase tracking-widest text-accent hover:underline flex items-center gap-2"
+                          className="text-[10px] font-black uppercase tracking-widest text-accent hover:underline flex items-center gap-2 cursor-pointer"
                         >
                           <RefreshCw size={12} />
                           Reuse Config
@@ -258,7 +481,25 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
             <div className="space-y-6">
               <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-gray-100">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-text-muted">Individual Edit Log</p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  <button
+                    onClick={handleExportAllEditsZip}
+                    disabled={Boolean(exportProgress)}
+                    className="text-[10px] font-black uppercase tracking-widest bg-black text-white px-3 py-1.5 rounded-lg hover:bg-gray-800 disabled:opacity-60 transition-colors flex items-center gap-1.5 cursor-pointer"
+                    title="Download all full-resolution edits & local IndexedDB cache as JPEG ZIP"
+                  >
+                    {exportProgress ? (
+                      <>
+                        <Loader2 size={10} className="animate-spin" />
+                        {exportProgress}
+                      </>
+                    ) : (
+                      <>
+                        <Download size={10} />
+                        Export All (ZIP)
+                      </>
+                    )}
+                  </button>
                   <input
                     type="file"
                     ref={importInputRef}
@@ -267,18 +508,19 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        const promptInput = window.prompt("Paste the prompt for this record (optional):") || "Manual Import";
+                        const logId = addNetworkLog('History Import', `Importing ${file.name}...`);
                         const base64 = await fileToBase64(file);
                         await saveToMemory({
                           id: crypto.randomUUID(),
                           timestamp: Date.now(),
-                          prompt: promptInput,
+                          prompt: `Imported: ${file.name}`,
+                          title: file.name,
                           status: 'completed',
                           originalImage: base64,
                           editedImage: base64,
-                          settings: { prompt: promptInput, model: 'manual-import' }
+                          settings: { prompt: `Imported: ${file.name}`, model: 'manual-import' }
                         });
-                        alert("History entry created successfully.");
+                        updateNetworkLog(logId, 'success', `Imported ${file.name} into history.`);
                       }
                       // Reset input
                       e.target.value = '';
@@ -286,21 +528,27 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                   />
                   <button 
                     onClick={() => importInputRef.current?.click()}
-                    className="text-[10px] font-bold uppercase tracking-widest text-accent hover:underline flex items-center gap-1"
+                    className="text-[10px] font-bold uppercase tracking-widest text-accent hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <Upload size={10} />
                     Import Result
                   </button>
                   <button 
                     onClick={async () => {
-                      if (confirm('Clear all history?')) {
-                        await clearMemory();
+                      if (!confirmClearAll) {
+                        setConfirmClearAll(true);
+                        setTimeout(() => setConfirmClearAll(false), 3500);
+                        return;
                       }
+                      setConfirmClearAll(false);
+                      await clearMemory();
                     }}
-                    className="text-[10px] font-bold uppercase tracking-widest text-red-500 hover:underline flex items-center gap-1"
+                    className={`text-[10px] font-bold uppercase tracking-widest flex items-center gap-1 cursor-pointer ${
+                      confirmClearAll ? 'bg-red-600 text-white px-2.5 py-1 rounded-lg' : 'text-red-500 hover:underline'
+                    }`}
                   >
                     <Trash2 size={10} />
-                    Nuke Everything
+                    {confirmClearAll ? 'Confirm Clear All?' : 'Nuke Everything'}
                   </button>
                 </div>
               </div>
@@ -329,11 +577,11 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             onClick={async () => {
                               const full = await getFullMemoryItem(item.id);
                               if (full?.originalImage) {
-                                const isVideo = item.mediaType === 'video' || full.originalImage.startsWith('data:video/');
-                                const ext = isVideo ? 'mp4' : 'jpg';
-                                saveAs(full.originalImage, `original_${item.id}.${ext}`);
-                              } else {
-                                alert("Full resolution original not found.");
+                                const blob = await resolveMediaBlob(full.originalImage);
+                                if (!blob) return;
+                                const isVideo = item.mediaType === 'video' || full.originalImage.startsWith('data:video/') || blob.type.startsWith('video/');
+                                const ext = extensionFromMime(blob.type, isVideo ? '.mp4' : '.jpg');
+                                triggerBlobDownload(blob, `original_${item.id}${ext}`);
                               }
                             }}
                             className="text-[10px] font-black uppercase text-gray-500 hover:underline flex items-center gap-1"
@@ -345,11 +593,11 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             onClick={async () => {
                               const full = await getFullMemoryItem(item.id);
                               if (full?.editedImage) {
-                                const isVideo = item.mediaType === 'video' || full.editedImage.startsWith('data:video/');
-                                const ext = isVideo ? 'mp4' : 'jpg';
-                                saveAs(full.editedImage, `processed_${item.id}.${ext}`);
-                              } else {
-                                alert("Full resolution result not found.");
+                                const blob = await resolveMediaBlob(full.editedImage);
+                                if (!blob) return;
+                                const isVideo = item.mediaType === 'video' || full.editedImage.startsWith('data:video/') || blob.type.startsWith('video/');
+                                const ext = extensionFromMime(blob.type, isVideo ? '.mp4' : '.jpg');
+                                triggerBlobDownload(blob, `processed_${item.id}${ext}`);
                               }
                             }}
                             className="text-[10px] font-black uppercase text-blue-600 hover:underline flex items-center gap-1"
@@ -361,17 +609,53 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             onClick={async () => {
                               const m = await getFullMemoryItem(item.id);
                               if (m) {
+                                const origSrc = m.originalImage || m.originalImageUrl || m.originalThumbnail || '';
+                                const editSrc = m.editedImage || m.editedImageUrl || m.editedThumbnail || '';
+                                const origPreview = origSrc ? await dataUrlToBlobUrl(origSrc) : '';
+                                const editPreview = editSrc ? await dataUrlToBlobUrl(editSrc) : undefined;
+                                const mediaType = m.mediaType || 'image';
+                                const versions = [
+                                  {
+                                    id: 'original',
+                                    url: origPreview || editPreview || '',
+                                    prompt: 'Original raw photo',
+                                    timestamp: (m.timestamp || Date.now()) - 1000,
+                                    label: 'Original',
+                                    mediaType: 'image' as const,
+                                    sourceType: 'original' as const
+                                  },
+                                  ...(editPreview
+                                    ? [
+                                        {
+                                          id: 'v1',
+                                          url: editPreview,
+                                          prompt: m.finalPrompt || m.prompt || 'Restored result',
+                                          timestamp: m.timestamp || Date.now(),
+                                          label: 'v1',
+                                          mediaType,
+                                          sourceType: 'original' as const
+                                        }
+                                      ]
+                                    : [])
+                                ];
                                 setImages([{
                                   id: m.id,
-                                  file: new File([], 'Restored File'), 
-                                  preview: m.originalThumbnail || m.originalImage || '',
+                                  file: new File([], m.title || 'Restored File'), 
+                                  preview: origPreview || editPreview || '',
                                   status: 'completed',
-                                  resultPreview: m.editedImage ? await dataUrlToBlobUrl(m.editedImage) : undefined,
+                                  result: editSrc || undefined,
+                                  resultPreview: editPreview,
                                   analysis: m.analysis,
                                   usedAnalysis: m.usedAnalysis,
                                   finalPrompt: m.finalPrompt || m.prompt,
+                                  reprocessPrompt: m.finalPrompt || m.prompt,
+                                  title: m.title,
+                                  textOverlay: m.textOverlay,
+                                  concept: m.concept,
                                   memoryId: m.id,
-                                  mediaType: m.mediaType
+                                  mediaType,
+                                  versions,
+                                  activeVersionId: editPreview ? 'v1' : 'original'
                                 }]);
                                 if (m.prompt) setPrompt(m.prompt);
                                 if (m.systemInstruction) {
@@ -381,7 +665,7 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
                                 setShowMemory(false);
                               }
                             }}
-                            className="text-[10px] font-black uppercase text-accent hover:underline flex items-center gap-1"
+                            className="text-[10px] font-black uppercase text-accent hover:underline flex items-center gap-1 cursor-pointer"
                           >
                             <RefreshCw size={10} />
                             Restore

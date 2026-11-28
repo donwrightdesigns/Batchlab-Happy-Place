@@ -28,9 +28,10 @@ interface ChatbotProps {
   uploadedImages: { url: string; name: string }[];
   onUpdatePrompt: (newPrompt: string) => void;
   onProcessBatch: () => void;
+  chatSystemPrompt?: string;
 }
 
-export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch }: ChatbotProps) {
+export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch, chatSystemPrompt }: ChatbotProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -89,7 +90,8 @@ export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: [...messages, userMsg],
-          uploadedImages
+          uploadedImages,
+          systemPrompt: chatSystemPrompt
         })
       });
 
@@ -165,9 +167,9 @@ export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch
       {/* Floating Toggle Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center hover:scale-110 transition-transform z-50"
+        className="fixed bottom-20 right-3 lg:bottom-6 lg:right-6 w-11 h-11 lg:w-14 lg:h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform z-40"
       >
-        {isOpen ? <X size={24} /> : <MessageSquare size={24} />}
+        {isOpen ? <X size={20} /> : <MessageSquare size={20} />}
       </button>
 
       {/* Chat Window */}
@@ -177,7 +179,7 @@ export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch
             initial={{ opacity: 0, y: 20, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            className="fixed bottom-24 right-6 w-[350px] sm:w-[400px] h-[500px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden z-50 border border-border"
+            className="fixed bottom-32 right-3 lg:bottom-24 lg:right-6 w-[calc(100vw-24px)] sm:w-[400px] h-[65vh] max-h-[500px] bg-white rounded-2xl shadow-2xl flex flex-col overflow-hidden z-50 border border-border"
           >
             {/* Header */}
             <div className="bg-accent p-4 text-white flex items-center justify-between">
