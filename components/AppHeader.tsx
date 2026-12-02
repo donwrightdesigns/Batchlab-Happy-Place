@@ -13,7 +13,8 @@ import {
   Image as ImageIcon,
   Users,
   Shirt,
-  Film
+  Film,
+  Layers
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { User } from 'firebase/auth';
@@ -35,6 +36,8 @@ interface AppHeaderProps {
   setShowCharacterDrawer: (show: boolean) => void;
   showDirectorDrawer?: boolean;
   setShowDirectorDrawer?: (show: boolean) => void;
+  showBlueprintsModal?: boolean;
+  setShowBlueprintsModal?: (show: boolean) => void;
   characterContextCount: number;
   characterContextEnabled: boolean;
   isProcessing: boolean;
@@ -70,6 +73,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   setShowCharacterDrawer,
   showDirectorDrawer = false,
   setShowDirectorDrawer,
+  showBlueprintsModal = false,
+  setShowBlueprintsModal,
   characterContextCount,
   characterContextEnabled,
   isProcessing,
@@ -269,6 +274,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   Sign In
                 </button>
               ))}
+
+            {setShowBlueprintsModal && (
+              <button
+                onClick={() => setShowBlueprintsModal(!showBlueprintsModal)}
+                className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+                  showBlueprintsModal
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 border-blue-500/35'
+                }`}
+                title="Prompt Stack & Editable Blueprints Library"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Blueprints</span>
+              </button>
+            )}
 
             {setShowDirectorDrawer && (
               <button

@@ -1,10 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { AnimatePresence } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { triggerBlobDownload } from '@/lib/download';
-import { deleteFavoritePrompt } from '@/lib/memory';
+import { deleteFavoritePrompt, saveFavoritePrompt } from '@/lib/memory';
 
 import Chatbot from '@/components/chatbot';
 import { AppHeader } from '@/components/AppHeader';
@@ -16,6 +16,7 @@ import { BatchPromptModal } from '@/components/BatchPromptModal';
 import { CharacterContextDrawer } from '@/components/CharacterContextDrawer';
 import { DirectorPanel } from '@/components/DirectorPanel';
 import { SettingsModal } from '@/components/SettingsModal';
+import { PromptBlueprintsModal } from '@/components/PromptBlueprintsModal';
 import { PhotoWorkspace } from '@/components/workspace/PhotoWorkspace';
 import { CharacterSwapWorkspace } from '@/components/workspace/CharacterSwapWorkspace';
 import { WardrobeDressUpWorkspace } from '@/components/workspace/WardrobeDressUpWorkspace';
@@ -171,6 +172,20 @@ export default function Dashboard() {
     maxContextImages
   } = useREBE();
 
+  const [showBlueprintsModal, setShowBlueprintsModal] = useState(false);
+  const [hiddenRecents, setHiddenRecents] = useState<string[]>([]);
+
+  const recentUniquePrompts = useMemo(() => {
+    const unique = Array.from(
+      new Set(
+        memory
+          .map((m) => (m.prompt || '').trim())
+          .filter((p) => p.length > 0 && !hiddenRecents.includes(p))
+      )
+    );
+    return unique.slice(0, 10);
+  }, [memory, hiddenRecents]);
+
   if (!isMounted) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center">
@@ -202,6 +217,8 @@ export default function Dashboard() {
         setShowCharacterDrawer={setShowCharacterDrawer}
         showDirectorDrawer={showDirectorDrawer}
         setShowDirectorDrawer={setShowDirectorDrawer}
+        showBlueprintsModal={showBlueprintsModal}
+        setShowBlueprintsModal={setShowBlueprintsModal}
         characterContextCount={
           workspaceMode === 'dressup' ? activeClothingImages.length : activeContextImages.length
         }
@@ -274,6 +291,7 @@ export default function Dashboard() {
           setShowCharacterDrawer={setShowCharacterDrawer}
           setShowBatchPromptModal={setShowBatchPromptModal}
           setShowSettingsModal={setShowSettingsModal}
+          onOpenBlueprints={() => setShowBlueprintsModal(true)}
         />
       )}
 
@@ -366,6 +384,7 @@ export default function Dashboard() {
           openImageDetail={openImageDetail}
           removeImage={removeImage}
           setShowSettingsModal={setShowSettingsModal}
+          onOpenBlueprints={() => setShowBlueprintsModal(true)}
         />
       )}
 
@@ -560,6 +579,60 @@ export default function Dashboard() {
         priority={tier}
         setPriority={setTier}
         currentPrompt={prompt}
+      />
+
+      <PromptBlueprintsModal
+        isOpen={showBlueprintsModal}
+        onClose={() => setShowBlueprintsModal(false)}
+        initialMediaType={workspaceMode === 'video' ? 'video' : 'photo'}
+        onUseBlueprint={(bpPrompt, bpMediaType, bpSystemPrompt) => {
+          if (bpMediaType === 'video' && workspaceMode !== 'video') {
+            setWorkspaceMode('video');
+          } else if (bpMediaType === 'photo' && workspaceMode === 'video') {
+            setWorkspaceMode('photo');
+          }
+          if (workspaceMode === 'swap' && bpMediaType === 'photo') {
+            setSwapDirective(bpPrompt);
+          } else if (workspaceMode === 'dressup' && bpMediaType === 'photo') {
+            setDressUpDirective(bpPrompt);
+          } else {
+            setPrompt(bpPrompt);
+          }
+          if (bpSystemPrompt) {
+            setSystemInstruction(bpSystemPrompt);
+          }
+        }}
+        recentPrompts={recentUniquePrompts}
+        onDeleteRecent={(idx) => {
+          const target = recentUniquePrompts[idx];
+          if (target) setHiddenRecents((prev) => [...prev, target]);
+        }}
+        onClearRecents={() => setHiddenRecents((prev) => [...prev, ...recentUniquePrompts])}
+        customPresets={favorites}
+        onSavePreset={(name, bpPrompt, sysPrompt, domain, bpMediaType) => {
+          saveFavoritePrompt({
+            id: crypto.randomUUID(),
+            name,
+            prompt: bpPrompt,
+            systemPrompt: sysPrompt,
+            domain: domain || 'custom',
+            mediaType: bpMediaType || 'photo',
+            timestamp: Date.now()
+          });
+        }}
+        onUpdatePreset={(id, name, bpPrompt, sysPrompt, domain, bpMediaType) => {
+          const existing = favorites.find((f) => f.id === id);
+          saveFavoritePrompt({
+            id,
+            name,
+            prompt: bpPrompt,
+            systemPrompt: sysPrompt ?? existing?.systemPrompt,
+            domain: domain ?? existing?.domain ?? 'custom',
+            mediaType: bpMediaType ?? existing?.mediaType ?? 'photo',
+            timestamp: existing?.timestamp || Date.now()
+          });
+        }}
+        onDeletePreset={deleteFavoritePrompt}
       />
     </div>
   );

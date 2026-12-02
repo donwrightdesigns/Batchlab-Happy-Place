@@ -73,6 +73,157 @@ export const GENRE_PRESETS: Preset[] = [
   }
 ];
 
+export interface StudioBlueprint {
+  id: string;
+  title: string;
+  domain: 'real-estate' | 'studio-lighting' | 'creative-portraits' | 'cinematic' | 'custom';
+  domainLabel: string;
+  mediaType: 'photo' | 'video';
+  prompt: string;
+  systemPrompt?: string;
+  isCustom?: boolean;
+}
+
+export const STUDIO_BLUEPRINTS: StudioBlueprint[] = [
+  // PHOTO BLUEPRINTS
+  {
+    id: 'bp-photo-re-window-pull',
+    title: 'Architectural Window Pull & Natural Ambient Balance',
+    domain: 'real-estate',
+    domainLabel: 'REAL ESTATE',
+    mediaType: 'photo',
+    prompt:
+      'Professional interior architectural enhancement: crisp 2-point vertical lines, balanced natural interior ambient light with clean exterior window pulls, rich wood, marble, and textile textures, and authentic color temperature.',
+    systemPrompt: GENRE_PRESETS[0].systemPrompt
+  },
+  {
+    id: 'bp-photo-re-twilight',
+    title: 'Blue Hour Architectural Twilight Conversion',
+    domain: 'real-estate',
+    domainLabel: 'REAL ESTATE',
+    mediaType: 'photo',
+    prompt:
+      'Dramatic blue hour architectural twilight: deep indigo sky gradient, warm 2700K interior glow emanating through glazed floor-to-ceiling windows, subtle exterior landscape uplighting, and crisp facade reflections.',
+    systemPrompt: GENRE_PRESETS[5].systemPrompt
+  },
+  {
+    id: 'bp-photo-re-facade',
+    title: 'Daylight Exterior Facade & Landscaping Polish',
+    domain: 'real-estate',
+    domainLabel: 'REAL ESTATE',
+    mediaType: 'photo',
+    prompt:
+      'Professional exterior & architectural facade enhancement: true vertical geometry, natural daylight sky fidelity, crisp roofing and siding detail, vibrant realistic landscaping and hardscapes, and clean shadow recovery.',
+    systemPrompt: GENRE_PRESETS[1].systemPrompt
+  },
+  {
+    id: 'bp-photo-studio-capsule',
+    title: 'Editorial Outfit Capsule Flat-Lay with Callout Labels',
+    domain: 'studio-lighting',
+    domainLabel: 'EDITORIAL CAPSULE',
+    mediaType: 'photo',
+    prompt:
+      'High-end editorial fashion flat-lay capsule on a warm stone-gray studio surface with soft directional shadows. Extract and arrange the exact garments, footwear, jewelry, and 2 signature mood props in a balanced 4:5 vertical spread with clean tracked uppercase callout labels next to each hero item.',
+    systemPrompt: GENRE_PRESETS[4].systemPrompt
+  },
+  {
+    id: 'bp-photo-studio-mannequin',
+    title: '3D Ghost Mannequin & Editorial Side Callouts Hybrid',
+    domain: 'studio-lighting',
+    domainLabel: 'MAGIC MANNEQUIN',
+    mediaType: 'photo',
+    prompt:
+      '3D invisible ghost-mannequin outfit presentation over a warm textured studio backdrop with soft directional key light and natural fabric drape. Pair the main 3D garment silhouette with neatly arranged footwear below, floating accessory callouts along the margin, and clean tracked uppercase item labels.',
+    systemPrompt: GENRE_PRESETS[4].systemPrompt
+  },
+  {
+    id: 'bp-photo-studio-product',
+    title: 'Commercial Studio Product & Specular Polish',
+    domain: 'studio-lighting',
+    domainLabel: 'STUDIO LIGHTING',
+    mediaType: 'photo',
+    prompt:
+      'Clean commercial studio product photography: crisp specular highlights, true-to-material reflection maps, natural contact shadow falloff, zero dust or micro-blemishes, and razor-sharp edge contrast.',
+    systemPrompt: GENRE_PRESETS[4].systemPrompt
+  },
+  {
+    id: 'bp-photo-portrait-editorial',
+    title: 'High-Fashion Editorial Portrait & True Skin Micro-Texture',
+    domain: 'creative-portraits',
+    domainLabel: 'CREATIVE PORTRAITS',
+    mediaType: 'photo',
+    prompt:
+      'Master commercial studio portrait: true-to-life skin tones with natural pore micro-texture, fine hair and eyelash detail, authentic iris catchlights, soft depth-of-field separation, clean studio contrast, and natural facial contours.',
+    systemPrompt: GENRE_PRESETS[2].systemPrompt
+  },
+  {
+    id: 'bp-photo-cinematic-golden',
+    title: 'Golden Hour Lifestyle & Warm Rim Backlight',
+    domain: 'cinematic',
+    domainLabel: 'CINEMATIC & COMMERCIAL',
+    mediaType: 'photo',
+    prompt:
+      'Sun-drenched golden hour lifestyle photography: warm directional backlight creating subtle hair and shoulder rim glow, creamy shallow depth of field, rich Kodak Portra 400 color science, and natural skin luminance.',
+    systemPrompt: GENRE_PRESETS[2].systemPrompt
+  },
+
+  // VIDEO BLUEPRINTS
+  {
+    id: 'bp-video-gimbal-walkthrough',
+    title: 'Steadicam Interior Gimbal Walkthrough',
+    domain: 'real-estate',
+    domainLabel: 'WALKTHROUGH & GIMBAL',
+    mediaType: 'video',
+    prompt:
+      'Flawless steadicam forward push-in walkthrough gliding smoothly from the entrance into the main living space. Natural daylight streaming through windows, subtle motion parallax, true vertical lines, and immersive room ambiance.'
+  },
+  {
+    id: 'bp-video-twilight-timelapse',
+    title: 'Day-to-Dusk Twilight Time-Lapse',
+    domain: 'real-estate',
+    domainLabel: 'DYNAMIC TIMELAPSE',
+    mediaType: 'video',
+    prompt:
+      'Atmospheric time-lapse transition shifting smoothly from bright late afternoon sun into deep indigo blue hour twilight. Warm interior chandeliers and recessed lighting illuminate progressively alongside exterior landscape and walkway lighting.'
+  },
+  {
+    id: 'bp-video-aerial-orbit',
+    title: 'Low-Altitude Drone Architectural Orbit',
+    domain: 'real-estate',
+    domainLabel: 'AERIAL & DRONE GLIDES',
+    mediaType: 'video',
+    prompt:
+      'Smooth low-altitude drone orbital glide sweeping around the property exterior at golden hour, maintaining locked focus on the primary architectural facade with gentle foreground landscaping parallax.'
+  },
+  {
+    id: 'bp-video-portrait-micro-orbit',
+    title: 'Imperceptible Slow Nose-Direction Steadicam Orbit',
+    domain: 'creative-portraits',
+    domainLabel: 'CREATIVE PORTRAITS',
+    mediaType: 'video',
+    prompt:
+      'Steadicam orbits so slowly it is barely noticeable in the direction the subject’s nose is pointing, accompanied by natural breathing, a subtle confident micro-expression, and gentle hair movement in soft studio air.'
+  },
+  {
+    id: 'bp-video-fashion-runway',
+    title: 'Editorial Fashion Movement & Fabric Drape Showcase',
+    domain: 'cinematic',
+    domainLabel: 'FASHION & MOTION',
+    mediaType: 'video',
+    prompt:
+      'Cinematic 60fps slow-motion fashion tracking shot capturing natural garment movement, silk and suede fabric physics, subtle weight shift, and warm directional key light across textures.'
+  },
+  {
+    id: 'bp-video-studio-turntable',
+    title: 'Macro Product & Specular Light Sweep',
+    domain: 'studio-lighting',
+    domainLabel: 'STUDIO LIGHTING',
+    mediaType: 'video',
+    prompt:
+      'Precision macro studio camera glide with a soft key light sweeping smoothly across metallic, leather, and fabric textures, revealing fine craftsmanship and realistic specular highlights.'
+  }
+];
+
 export interface PromptInjectionsConfig {
   // 1. Master Injected Identities (A, B, C, D)
   identityInterior: string;

@@ -81,6 +81,7 @@ interface PhotoWorkspaceProps {
   setShowCharacterDrawer: (v: boolean) => void;
   setShowBatchPromptModal: (v: boolean) => void;
   setShowSettingsModal: (v: boolean) => void;
+  onOpenBlueprints?: () => void;
 }
 
 export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
@@ -123,7 +124,8 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
   setFavoriteName,
   setShowNamingFavorite,
   setShowBatchPromptModal,
-  setShowSettingsModal
+  setShowSettingsModal,
+  onOpenBlueprints
 }) => {
   const [rawSelectedImageIds, setRawSelectedImageIds] = useState<string[]>([]);
   const [createCount, setCreateCount] = useState<number>(1);
@@ -280,14 +282,18 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => {
-                setPromptTab('saved');
-                setIsPromptsModalOpen(true);
+                if (onOpenBlueprints) {
+                  onOpenBlueprints();
+                } else {
+                  setPromptTab('saved');
+                  setIsPromptsModalOpen(true);
+                }
               }}
               className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded-lg text-[9px] font-black uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-              title="Open Saved & Recent Prompts"
+              title="Open Prompt Stack & Editable Blueprints"
             >
               <Star size={10} />
-              <span>Presets ({favorites.length})</span>
+              <span>Blueprints ({favorites.length})</span>
             </button>
           </div>
         </div>
@@ -854,11 +860,15 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
         <button
           type="button"
           onClick={() => {
-            setPromptTab('saved');
-            setIsPromptsModalOpen(true);
+            if (onOpenBlueprints) {
+              onOpenBlueprints();
+            } else {
+              setPromptTab('saved');
+              setIsPromptsModalOpen(true);
+            }
           }}
           className="min-h-[44px] px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-[10px] font-black uppercase flex items-center gap-1 shrink-0 cursor-pointer"
-          title="Saved Prompt Presets"
+          title="Open Prompt Stack & Editable Blueprints"
         >
           <Star size={14} />
           <span className="font-mono tabular-nums">{favorites.length}</span>

@@ -16,7 +16,8 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus
+  Plus,
+  Layers
 } from 'lucide-react';
 import {
   VideoModel,
@@ -60,6 +61,7 @@ interface VideoWorkspaceProps {
   openImageDetail: (img: ImageFile) => void;
   removeImage: (id: string) => void;
   setShowSettingsModal: (v: boolean) => void;
+  onOpenBlueprints?: () => void;
 }
 
 export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
@@ -87,7 +89,8 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
   processBatch,
   openImageDetail,
   removeImage,
-  setShowSettingsModal
+  setShowSettingsModal,
+  onOpenBlueprints
 }) => {
   const [activePlateId, setActivePlateId] = useState<string | null>(null);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState(false);
@@ -317,27 +320,40 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
 
       {/* Editable Motion Prompt */}
       <section className="space-y-1.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <label className="text-[9.5px] font-black uppercase tracking-wider text-gray-600">
             Motion Directive
           </label>
-          <button
-            type="button"
-            onClick={async () => {
-              if (!prompt.trim() || isImprovingPrompt) return;
-              const polished = await handleImprovePrompt(prompt, 'edit');
-              setPrompt(polished);
-            }}
-            disabled={isImprovingPrompt || !prompt.trim()}
-            className="px-2 py-1 bg-purple-100 hover:bg-purple-200 text-purple-800 disabled:opacity-40 rounded text-[8.5px] font-bold uppercase flex items-center gap-1 cursor-pointer"
-          >
-            {isImprovingPrompt ? (
-              <Loader2 size={10} className="animate-spin" />
-            ) : (
-              <Sparkles size={10} />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!prompt.trim() || isImprovingPrompt) return;
+                const polished = await handleImprovePrompt(prompt, 'edit');
+                setPrompt(polished);
+              }}
+              disabled={isImprovingPrompt || !prompt.trim()}
+              className="px-2 py-1 bg-purple-100 hover:bg-purple-200 text-purple-800 disabled:opacity-40 rounded text-[8.5px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+            >
+              {isImprovingPrompt ? (
+                <Loader2 size={10} className="animate-spin" />
+              ) : (
+                <Sparkles size={10} />
+              )}
+              <span>Polish</span>
+            </button>
+            {onOpenBlueprints && (
+              <button
+                type="button"
+                onClick={onOpenBlueprints}
+                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[8.5px] font-bold uppercase flex items-center gap-1 cursor-pointer"
+                title="Open Video Prompt Stack & Blueprints"
+              >
+                <Layers size={10} />
+                <span>Blueprints</span>
+              </button>
             )}
-            <span>Polish</span>
-          </button>
+          </div>
         </div>
         <textarea
           value={prompt}

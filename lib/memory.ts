@@ -36,6 +36,10 @@ export interface FavoritePrompt {
   name: string;
   prompt: string;
   systemInstruction?: string;
+  systemPrompt?: string;
+  domain?: string;
+  domainLabel?: string;
+  mediaType?: 'photo' | 'video';
   timestamp: number;
 }
 
