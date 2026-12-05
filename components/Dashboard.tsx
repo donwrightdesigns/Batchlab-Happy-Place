@@ -20,6 +20,7 @@ import { PromptBlueprintsModal } from '@/components/PromptBlueprintsModal';
 import { PhotoWorkspace } from '@/components/workspace/PhotoWorkspace';
 import { CharacterSwapWorkspace } from '@/components/workspace/CharacterSwapWorkspace';
 import { WardrobeDressUpWorkspace } from '@/components/workspace/WardrobeDressUpWorkspace';
+import { MatrixWorkspace } from '@/components/workspace/MatrixWorkspace';
 import { VideoWorkspace } from '@/components/workspace/VideoWorkspace';
 import { useREBE } from '@/hooks/useREBE';
 
@@ -127,6 +128,10 @@ export default function Dashboard() {
     processBatch,
     processSwapBatch,
     processDressUpBatch,
+    processMatrixBatch,
+    isQueuePaused,
+    togglePauseQueue,
+    cancelAllQueuedTasks,
     generateBatchPrompts,
     generateTextToImage,
     reprocessSingle,
@@ -150,6 +155,8 @@ export default function Dashboard() {
     updateNetworkLog,
     tier,
     setTier,
+    thinkingLevel,
+    setThinkingLevel,
     concurrencyLimit,
     setConcurrencyLimit,
     filteredImages,
@@ -354,6 +361,41 @@ export default function Dashboard() {
           openImageDetail={openImageDetail}
           removeImage={removeImage}
           setShowSettingsModal={setShowSettingsModal}
+        />
+      )}
+
+      {workspaceMode === 'matrix' && (
+        <MatrixWorkspace
+          vault={vault}
+          activeClothingImages={activeClothingImages}
+          maxContextImages={maxContextImages}
+          selectedModel={selectedModel}
+          activeModelName={activeModelCapabilities.name}
+          resolution={resolution}
+          setResolution={setResolution}
+          aspectRatio={aspectRatio}
+          setAspectRatio={setAspectRatio}
+          supportedAspectRatios={activeModelCapabilities.supportedAspectRatios}
+          images={images}
+          setImages={setImages}
+          processMatrixBatch={processMatrixBatch}
+          isProcessing={isProcessing}
+          activeTasksCount={activeTasksCount}
+          queuedTasksCount={queuedTasksCount}
+          processedCount={processedCount}
+          totalToProcess={totalToProcess}
+          isQueuePaused={isQueuePaused}
+          togglePauseQueue={togglePauseQueue}
+          cancelAllQueuedTasks={cancelAllQueuedTasks}
+          isImprovingPrompt={isImprovingPrompt}
+          handleImprovePrompt={handleImprovePrompt}
+          openImageDetail={openImageDetail}
+          removeImage={removeImage}
+          downloadAll={downloadAll}
+          isExporting={isExporting}
+          setShowCharacterDrawer={setShowCharacterDrawer}
+          setShowSettingsModal={setShowSettingsModal}
+          onOpenBlueprints={() => setShowBlueprintsModal(true)}
         />
       )}
 
@@ -576,6 +618,8 @@ export default function Dashboard() {
         onResetAllPromptInjections={resetAllPromptInjections}
         concurrency={concurrencyLimit}
         setConcurrency={setConcurrencyLimit}
+        thinkingLevel={thinkingLevel}
+        setThinkingLevel={setThinkingLevel}
         priority={tier}
         setPriority={setTier}
         currentPrompt={prompt}

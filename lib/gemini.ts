@@ -37,6 +37,7 @@ export type ImageModelOption = "lite" | "flash";
 export type VideoModel = "pvid" | "omni" | "h3" | "seed" | "wan3";
 export type VeoOption = VideoModel | "lite" | "fast" | "normal"; // backward compatibility
 export type ProcessingTier = "standard" | "flex" | "batch";
+export type ThinkingLevel = "minimal" | "medium" | "high";
 export type OperationMode = 'edit' | 'create';
 export type MediaType = 'image' | 'video';
 
@@ -409,10 +410,11 @@ export async function beautifyImage(
   maxContextImages: number = 10,
   swapMode: boolean = false,
   promptInjections?: Partial<PromptInjectionsConfig>,
-  dressUpMode: boolean = false
+  dressUpMode: boolean = false,
+  thinkingLevel: ThinkingLevel = 'medium'
 ) {
   if (typeof window !== 'undefined') {
-    const cap = Math.max(1, Math.min(maxContextImages || 10, 10));
+    const cap = Math.max(1, Math.min(maxContextImages || 10, 14));
 
     // Compress target image so it never exceeds SpicyAPI's 10 MB limit or HTTP body limits
     let preparedTarget = base64Image
@@ -493,6 +495,7 @@ export async function beautifyImage(
         maxContextImages: cap,
         swapMode,
         dressUpMode,
+        thinkingLevel,
         promptInjections,
         characterContextImages: preparedRefs
       });

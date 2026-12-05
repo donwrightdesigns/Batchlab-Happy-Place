@@ -107,9 +107,9 @@ export const STILL_MODELS = {
     provider: 'spicy'
   },
   // Image to Image / Stills Edit
-  'openai/gpt-image-2.5-sunburst/edit': {
-    id: 'openai/gpt-image-2.5-sunburst/edit',
-    name: 'GPT 2.5 Sunburst',
+  'openai/gpt-image-2.6-sunburst/edit': {
+    id: 'openai/gpt-image-2.6-sunburst/edit',
+    name: 'GPT 2.6 Sunburst',
     type: 'i2i',
     badge: 'SUNBURST',
     provider: 'spicy'
@@ -139,14 +139,7 @@ export const STILL_MODELS = {
     id: 'gemini-nano-banana-2.1',
     name: 'Gemini Standard (Nano 2.1)',
     type: 'both',
-    badge: 'STANDARD',
-    provider: 'google'
-  },
-  'gemini-3.1-flash-image': {
-    id: 'gemini-nano-banana-2.1',
-    name: 'Gemini Standard (Nano 2.1)',
-    type: 'both',
-    badge: 'STANDARD',
+    badge: 'NANO 2.1',
     provider: 'google'
   },
   'gemini-3.1-flash-lite-image': {
@@ -164,6 +157,7 @@ export function normalizeSpicyModelId(modelName: string): string {
     'seedream-5.5-edit': 'bytedance/seedream-5.5/edit',
     'bytedance/seedream-5.5-t2i-spicy': 'bytedance/seedream-5.5/text-to-image',
     'seedream-5.5-t2i': 'bytedance/seedream-5.5/text-to-image',
+    'openai/gpt-image-2.6-sunburst-edit': 'openai/gpt-image-2.6-sunburst/edit',
     'openai/gpt-image-2.5-sunburst-edit': 'openai/gpt-image-2.5-sunburst/edit',
     'alibaba/z-image-spicy-pro-t2i': 'alibaba/z-image-spicy-pro/text-to-image',
     'qwenimage-2.1-turbo': 'alibaba/qwen-image-2.1-turbo/text-to-image',
@@ -205,6 +199,9 @@ export function isSpicyT2IModel(modelName: string): boolean {
 
 export function isSpicyI2IModel(modelName: string): boolean {
   return (
+    modelName === 'openai/gpt-image-2.6-sunburst/edit' ||
+    modelName === 'openai/gpt-image-2.6-sunburst-edit' ||
+    modelName === 'openai/gpt-image-2.6-flare-edit' ||
     modelName === 'openai/gpt-image-2.5-sunburst/edit' ||
     modelName === 'openai/gpt-image-2.5-sunburst-edit' ||
     modelName === 'openai/gpt-image-2.5-flare-edit' ||
@@ -229,7 +226,9 @@ export function resolveSpicyEditModel(modelName: string): string | null {
   if (lower.includes('seedream')) return 'bytedance/seedream-5.5/edit';
   if (lower.includes('qwen')) return 'alibaba/qwen-image-2.1-turbo/edit';
   if (lower.includes('sunburst') || lower.includes('gpt-image')) {
-    return 'openai/gpt-image-2.5-sunburst/edit';
+    return lower.includes('2.5')
+      ? 'openai/gpt-image-2.5-sunburst/edit'
+      : 'openai/gpt-image-2.6-sunburst/edit';
   }
   return null;
 }
@@ -367,7 +366,21 @@ export const MODEL_CAPABILITY_MATRIX: Record<string, ModelCapabilitySpec> = {
     maxContextImages: 4
   },
 
-  // OpenAI GPT 2.5 Sunburst
+  // OpenAI GPT 2.6 & 2.5 Sunburst
+  'openai/gpt-image-2.6-sunburst/edit': {
+    id: 'openai/gpt-image-2.6-sunburst/edit',
+    name: 'GPT 2.6 Sunburst Edit',
+    provider: 'spicy',
+    type: 'i2i',
+    supportedAspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '4:5', '5:4'],
+    supportedSizes: ['1024x1024', '1536x1024', '1024x1536', '2560x1440', '3840x2160'],
+    supportedResolutions: ['1k', '2k', '4k'],
+    defaultAspectRatio: '16:9',
+    defaultSize: '1536x1024',
+    maxResolution: '4K',
+    supportsReferenceAnchor: true,
+    maxContextImages: 4
+  },
   'openai/gpt-image-2.5-sunburst/edit': {
     id: 'openai/gpt-image-2.5-sunburst/edit',
     name: 'GPT 2.5 Sunburst Edit',
@@ -525,13 +538,13 @@ export const MODEL_CAPABILITY_MATRIX: Record<string, ModelCapabilitySpec> = {
     name: 'Gemini Standard (Nano 2.1)',
     provider: 'google',
     type: 'both',
-    supportedAspectRatios: ['auto', '1:1', '2:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'],
+    supportedAspectRatios: ['auto', '1:1', '2:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1'],
     supportedSizes: ['1024x1024', '2048x2048', '3840x2160'],
     supportedResolutions: ['1K', '2K', '4K'],
     defaultAspectRatio: 'auto',
     maxResolution: '4K',
     supportsReferenceAnchor: true,
-    maxContextImages: 10
+    maxContextImages: 14
   },
   'gemini-3.1-flash-lite-image': {
     id: 'gemini-3.1-flash-lite-image',
@@ -587,7 +600,9 @@ export function getModelCapabilities(modelId: string): ModelCapabilitySpec {
       : MODEL_CAPABILITY_MATRIX['alibaba/qwen-image-2.1-turbo/text-to-image'];
   }
   if (lower.includes('sunburst')) {
-    return MODEL_CAPABILITY_MATRIX['openai/gpt-image-2.5-sunburst/edit'];
+    return lower.includes('2.5')
+      ? MODEL_CAPABILITY_MATRIX['openai/gpt-image-2.5-sunburst/edit']
+      : MODEL_CAPABILITY_MATRIX['openai/gpt-image-2.6-sunburst/edit'];
   }
   if (lower.includes('lite')) {
     return MODEL_CAPABILITY_MATRIX['gemini-3.1-flash-lite-image'];

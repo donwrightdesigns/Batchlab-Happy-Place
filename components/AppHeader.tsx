@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   History,
   Settings,
@@ -14,7 +14,9 @@ import {
   Users,
   Shirt,
   Film,
-  Layers
+  Layers,
+  Shuffle,
+  LogOut
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { User } from 'firebase/auth';
@@ -93,6 +95,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   setShowQuotaBanner,
   handleRetrySync
 }) => {
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setShowProfileMenu(false);
+      }
+    };
+    if (showProfileMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showProfileMenu]);
+
   const workspaceTabs: Array<{
     id: WorkspaceMode;
     label: string;
@@ -116,6 +133,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
       label: 'Virtual Dress-Up',
       shortLabel: 'Dress-Up',
       icon: <Shirt size={13} />
+    },
+    {
+      id: 'matrix',
+      label: 'Matrix Randomizer',
+      shortLabel: 'Matrix',
+      icon: <Shuffle size={13} />
     },
     {
       id: 'video',
@@ -198,9 +221,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                             ? 'bg-amber-400 text-black'
                             : tab.id === 'dressup'
                               ? 'bg-emerald-400 text-black'
-                              : tab.id === 'video'
-                                ? 'bg-purple-600 text-white'
-                                : 'bg-white text-black'
+                              : tab.id === 'matrix'
+                                ? 'bg-cyan-400 text-black'
+                                : tab.id === 'video'
+                                  ? 'bg-purple-600 text-white'
+                                  : 'bg-white text-black'
                           : 'text-gray-400 hover:text-white hover:bg-white/5'
                       }`}
                     >
@@ -214,10 +239,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             )}
           </div>
 
-          {/* Right Action Toolbar */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right Action Toolbar (Icon-only at rest, expands label on hover) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Unboxed Mono Telemetry Line */}
-            <div className="hidden xl:flex items-center gap-2 pr-2 font-mono tabular-nums text-[10px] text-white/55">
+            <div className="hidden xl:flex items-center gap-2 pr-1.5 font-mono tabular-nums text-[10px] text-white/55">
               {activeModelName && (
                 <>
                   <span className="text-white/80 font-bold">{activeModelName}</span>
@@ -246,69 +271,44 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               )}
             </div>
 
-            {!isAuthLoading &&
-              (user ? (
-                <div className="flex items-center gap-2.5 mr-1 bg-white/5 px-2 py-1 rounded-xl border border-white/10">
-                  <div className="text-right hidden md:block">
-                    <p className="text-[10px] font-bold text-white leading-none">
-                      {user.displayName}
-                    </p>
-                    <button
-                      onClick={handleLogout}
-                      className="text-[9px] text-gray-400 hover:text-red-400 transition-colors cursor-pointer"
-                    >
-                      Sign Out
-                    </button>
-                  </div>
-                  <img
-                    src={user.photoURL || ''}
-                    alt="Profile"
-                    className="w-6 h-6 rounded-full border border-white/20"
-                  />
-                </div>
-              ) : (
-                <button
-                  onClick={handleLogin}
-                  className="text-[10px] font-bold uppercase tracking-wider text-white hover:bg-white/10 px-3 py-1.5 rounded-lg transition-all border border-white/20 cursor-pointer"
-                >
-                  Sign In
-                </button>
-              ))}
-
             {setShowBlueprintsModal && (
               <button
                 onClick={() => setShowBlueprintsModal(!showBlueprintsModal)}
-                className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+                className={`group px-2.5 py-1.5 flex items-center text-[10px] font-black uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
                   showBlueprintsModal
                     ? 'bg-blue-600 text-white border-blue-500'
                     : 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 border-blue-500/35'
                 }`}
                 title="Prompt Stack & Editable Blueprints Library"
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Blueprints</span>
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[90px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
+                  Blueprints
+                </span>
               </button>
             )}
 
             {setShowDirectorDrawer && (
               <button
                 onClick={() => setShowDirectorDrawer(!showDirectorDrawer)}
-                className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+                className={`group px-2.5 py-1.5 flex items-center text-[10px] font-black uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
                   showDirectorDrawer
                     ? 'bg-amber-400 text-black border-amber-400'
                     : 'bg-amber-400/10 hover:bg-amber-400/20 text-amber-400 border-amber-400/30'
                 }`}
                 title="AI Creative Director"
               >
-                <Clapperboard className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Director</span>
+                <Clapperboard className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[80px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
+                  Director
+                </span>
               </button>
             )}
 
             {/* Character Reference Vault Drawer Button */}
             <button
               onClick={() => setShowCharacterDrawer(!showCharacterDrawer)}
-              className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+              className={`group px-2.5 py-1.5 flex items-center text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
                 showCharacterDrawer
                   ? 'bg-white text-black border-white'
                   : characterContextCount > 0 && characterContextEnabled
@@ -318,13 +318,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               title={`Character Reference Vault (Up to ${maxContextImages} Active Context Images)`}
             >
               <UserIcon
-                className={`w-3.5 h-3.5 ${
+                className={`w-3.5 h-3.5 shrink-0 ${
                   characterContextCount > 0 && characterContextEnabled
                     ? 'text-amber-400'
                     : 'text-gray-300'
                 }`}
               />
-              <span className="hidden md:inline font-mono tabular-nums">
+              <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[110px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap font-mono tabular-nums">
                 {characterContextCount > 0 && characterContextEnabled
                   ? `Refs (${Math.min(characterContextCount, maxContextImages)}/${maxContextImages})`
                   : 'Ref Vault'}
@@ -333,28 +333,32 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
             <button
               onClick={() => setShowMemory(!showMemory)}
-              className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+              className={`group px-2.5 py-1.5 flex items-center text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
                 showMemory
                   ? 'bg-white text-black border-white'
                   : 'bg-white/10 hover:bg-white/20 text-white border-white/10'
               }`}
               title="History"
             >
-              <History className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">History</span>
+              <History className="w-3.5 h-3.5 shrink-0" />
+              <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[75px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
+                History
+              </span>
             </button>
 
             <button
               onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
-              className={`px-2.5 py-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
+              className={`group px-2.5 py-1.5 flex items-center text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer ${
                 showSettingsDrawer
                   ? 'bg-white text-black border-white'
                   : 'bg-white/10 hover:bg-white/20 text-white border-white/10'
               }`}
               title="Engine Settings & API Capabilities"
             >
-              <Settings className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">Config</span>
+              <Settings className="w-3.5 h-3.5 shrink-0" />
+              <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[75px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
+                Config
+              </span>
             </button>
 
             {hasCompletedImages && (
@@ -362,23 +366,90 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 type="button"
                 onClick={downloadAll}
                 disabled={isExporting}
-                title={completedCount > 1 ? `Export ${completedCount} completed files as ZIP` : 'Export completed file'}
-                className="px-3 py-1.5 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-accent hover:bg-accent-dark disabled:opacity-60 text-white rounded-lg transition-all cursor-pointer"
+                title={
+                  completedCount > 1
+                    ? `Export ${completedCount} completed files as ZIP`
+                    : 'Export completed file'
+                }
+                className="group px-2.5 py-1.5 flex items-center text-[10px] font-black uppercase tracking-wider bg-accent hover:bg-accent-dark disabled:opacity-60 text-white rounded-lg transition-all cursor-pointer"
               >
                 {isExporting ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 ) : (
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span className="hidden sm:inline">
+                <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[120px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
                   {isExporting
                     ? 'Exporting...'
                     : completedCount > 1
-                      ? `Export All (${completedCount})`
+                      ? `Export (${completedCount})`
                       : 'Export'}
                 </span>
               </button>
             )}
+
+            {/* Avatar-Only Signed-In Profile Control */}
+            {!isAuthLoading &&
+              (user ? (
+                <div className="relative ml-0.5" ref={profileMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileMenu((prev) => !prev)}
+                    title={user.displayName || user.email || 'Account'}
+                    className="w-7 h-7 rounded-full border border-white/25 hover:border-white overflow-hidden flex items-center justify-center bg-white/10 transition-all cursor-pointer"
+                  >
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Profile'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <UserIcon className="w-3.5 h-3.5 text-white" />
+                    )}
+                  </button>
+
+                  <AnimatePresence>
+                    {showProfileMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                        transition={{ duration: 0.14 }}
+                        className="absolute right-0 mt-2 w-48 bg-zinc-900 border border-white/15 rounded-xl shadow-2xl p-2.5 z-50"
+                      >
+                        <div className="pb-2 mb-2 border-b border-white/10">
+                          <p className="text-[11px] font-bold text-white truncate">
+                            {user.displayName || 'Signed In'}
+                          </p>
+                          {user.email && (
+                            <p className="text-[9px] text-white/50 truncate">{user.email}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowProfileMenu(false);
+                            handleLogout();
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-red-400 hover:bg-red-500/15 flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>Sign Out</span>
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              ) : (
+                <button
+                  onClick={handleLogin}
+                  className="text-[10px] font-bold uppercase tracking-wider text-white hover:bg-white/10 px-2.5 py-1.5 rounded-lg transition-all border border-white/20 cursor-pointer"
+                >
+                  Sign In
+                </button>
+              ))}
           </div>
         </div>
 
@@ -399,9 +470,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       ? 'Character Swap Batch'
                       : workspaceMode === 'dressup'
                         ? 'Virtual Dress-Up Batch'
-                        : workspaceMode === 'video'
-                          ? 'Video Motion Queue'
-                          : 'Photo Retouching Queue'}
+                        : workspaceMode === 'matrix'
+                          ? '3-Axis Matrix & Randomizer Queue'
+                          : workspaceMode === 'video'
+                            ? 'Video Motion Queue'
+                            : 'Photo Retouching Queue'}
                   </span>
                 </div>
                 <span className="text-[9px] font-mono tabular-nums font-bold text-amber-400">

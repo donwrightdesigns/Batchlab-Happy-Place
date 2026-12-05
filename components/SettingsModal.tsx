@@ -90,8 +90,8 @@ export interface SettingsModalProps {
   onUpdatePromptInjection?: (key: keyof PromptInjectionsConfig, value: string) => void;
   onResetPromptInjection?: (key: keyof PromptInjectionsConfig) => void;
   onResetAllPromptInjections?: () => void;
-  thinkingLevel?: 'minimal' | 'high';
-  setThinkingLevel?: (lvl: 'minimal' | 'high') => void;
+  thinkingLevel?: 'minimal' | 'medium' | 'high';
+  setThinkingLevel?: (lvl: 'minimal' | 'medium' | 'high') => void;
   concurrency: number;
   setConcurrency: (c: number) => void;
   priority?: 'standard' | 'flex' | 'batch';
@@ -152,6 +152,8 @@ export function SettingsModal({
   onUpdatePromptInjection,
   onResetPromptInjection,
   onResetAllPromptInjections,
+  thinkingLevel = 'medium',
+  setThinkingLevel,
   concurrency,
   setConcurrency
 }: SettingsModalProps) {
@@ -195,9 +197,9 @@ export function SettingsModal({
 
   // 2. Image-to-Image (I2I — Edit Stills) Endpoints
   const isSunburstI2I =
-    selectedModel === 'openai/gpt-image-2.5-sunburst/edit' ||
-    selectedModel === 'openai/gpt-image-2.5-sunburst-edit' ||
-    selectedModel === 'openai/gpt-image-2.5-flare-edit';
+    selectedModel === 'openai/gpt-image-2.6-sunburst/edit' ||
+    selectedModel === 'openai/gpt-image-2.6-sunburst-edit' ||
+    selectedModel === 'openai/gpt-image-2.6-flare-edit';
 
   const isSeedDream55Edit =
     selectedModel === 'bytedance/seedream-5.5/edit' ||
@@ -209,8 +211,6 @@ export function SettingsModal({
     selectedModel === 'alibaba/wan-2.7-image-i2i-spicy';
 
   const isStandardGemini =
-    selectedModel === 'gemini-3.1-flash-image' ||
-    selectedModel === 'gemini-3.1-flash-lite-image' ||
     selectedModel === 'gemini-nano-banana-2.1';
 
   const isDraftGemini = selectedModel === 'gemini-3.1-flash-lite-image';
@@ -713,7 +713,7 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedModel('openai/gpt-image-2.5-sunburst/edit');
+                    setSelectedModel('openai/gpt-image-2.6-sunburst/edit');
                     if (resolution === '1K') setResolution('2K');
                     setSpicySize(resolution === '4K' ? '3840x2160' : '2560x1440');
                     setSpicyQuality('high');
@@ -731,7 +731,7 @@ export function SettingsModal({
                       <span className="truncate">GPT SUNBURST</span>
                     </div>
                     <div className="text-[9px] font-mono text-amber-300/80 mt-0.5 truncate">
-                      Premium 2.5 Stills
+                      Premium 2.6 Stills
                     </div>
                   </div>
                   {isSunburstI2I && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
@@ -817,6 +817,49 @@ export function SettingsModal({
                   {isDraftGemini && <Check className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
                 </button>
               </div>
+
+              {/* Nano Banana 2.1 Configurable Thinking Level (Minimal / Medium / High) */}
+              {setThinkingLevel && (
+                <div className="mt-2 p-2.5 rounded-2xl bg-zinc-900/80 border border-blue-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-blue-300">
+                        Nano Banana 2.1 Thinking Level
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-[9px] font-mono text-blue-300">
+                        Up to 14 Refs · Gemini 3.6 Flash
+                      </span>
+                    </div>
+                    <p className="text-[9.5px] font-mono text-white/50">
+                      Minimal = fastest 200+ matrix throughput · Medium = default · High = complex pose geometry &amp; typography
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1 bg-black/80 p-1 rounded-xl border border-white/10 shrink-0">
+                    {(
+                      [
+                        { id: 'minimal', label: 'Minimal' },
+                        { id: 'medium', label: 'Medium' },
+                        { id: 'high', label: 'High' }
+                      ] as const
+                    ).map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setThinkingLevel(lvl.id)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-lg text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all cursor-pointer',
+                          thinkingLevel === lvl.id
+                            ? 'bg-blue-500 text-white shadow-sm'
+                            : 'text-white/55 hover:text-white'
+                        )}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="border-t border-white/10" />

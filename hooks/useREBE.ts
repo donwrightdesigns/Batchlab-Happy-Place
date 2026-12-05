@@ -9,7 +9,7 @@ import { useVideoStore } from './useVideoStore';
 import { useUserSync } from './useUserSync';
 import { usePhotoStore } from './usePhotoStore';
 
-export type { ImageFile, ImageVersion, QueueJob } from './usePhotoStore';
+export type { ImageFile, ImageVersion, QueueJob, MatrixBatchConfig } from './usePhotoStore';
 export type { WorkspaceMode } from './useEngineConfig';
 
 const emptySubscribe = () => () => {};
@@ -69,6 +69,7 @@ export function useREBE() {
     suffix: engine.suffix,
     concurrencyLimit: engine.concurrencyLimit,
     tier: engine.tier,
+    thinkingLevel: engine.thinkingLevel,
     opMode: engine.opMode,
     setOpMode: engine.setOpMode,
     mediaType: engine.mediaType,
@@ -165,6 +166,7 @@ export function useREBE() {
     processBatch: photos.processBatch,
     processSwapBatch: photos.processSwapBatch,
     processDressUpBatch: photos.processDressUpBatch,
+    processMatrixBatch: photos.processMatrixBatch,
     generateBatchPrompts: photos.generateBatchPrompts,
     generateTextToImage: photos.generateTextToImage,
     setReprocessPrompt: photos.setReprocessPrompt,
@@ -173,6 +175,9 @@ export function useREBE() {
     pullTriggerPlate: photos.pullTriggerPlate,
     pullTriggerMotion: photos.pullTriggerMotion,
     cancelTask: photos.cancelTask,
+    isQueuePaused: photos.isQueuePaused,
+    togglePauseQueue: photos.togglePauseQueue,
+    cancelAllQueuedTasks: photos.cancelAllQueuedTasks,
     retryTask: photos.retryTask,
     downloadAll: photos.downloadAll,
     downloadBatch: photos.downloadBatch,
@@ -198,6 +203,8 @@ export function useREBE() {
     handleSwitchDomain: engine.handleSwitchDomain,
     tier: engine.tier,
     setTier: engine.setTier,
+    thinkingLevel: engine.thinkingLevel,
+    setThinkingLevel: engine.setThinkingLevel,
     opMode: engine.opMode,
     setOpMode: engine.setOpMode,
     mediaType: engine.mediaType,

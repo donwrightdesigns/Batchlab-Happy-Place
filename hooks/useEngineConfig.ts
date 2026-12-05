@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ImageResolution,
   ProcessingTier,
+  ThinkingLevel,
   OperationMode,
   MediaType,
   ImageModelOption,
@@ -19,7 +20,7 @@ import {
 } from '@/lib/prompts';
 import { getModelCapabilities, ModelCapabilitySpec } from '@/lib/spicy';
 
-export type WorkspaceMode = 'photo' | 'swap' | 'dressup' | 'video';
+export type WorkspaceMode = 'photo' | 'swap' | 'dressup' | 'matrix' | 'video';
 
 export function getIdentityKeyForDomain(
   domain: StudioDomain
@@ -41,7 +42,13 @@ export function useEngineConfig() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('rebe_workspace_mode_v1');
-      if (saved === 'photo' || saved === 'swap' || saved === 'dressup' || saved === 'video') {
+      if (
+        saved === 'photo' ||
+        saved === 'swap' ||
+        saved === 'dressup' ||
+        saved === 'matrix' ||
+        saved === 'video'
+      ) {
         return saved;
       }
     }
@@ -83,6 +90,15 @@ export function useEngineConfig() {
   const [concurrencyLimit, setConcurrencyLimit] = useState(3);
   const [isBatchMode, setIsBatchMode] = useState(true);
   const [tier, setTier] = useState<ProcessingTier>('flex');
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('rebe_thinking_level_v1');
+      if (saved === 'minimal' || saved === 'medium' || saved === 'high') {
+        return saved;
+      }
+    }
+    return 'medium';
+  });
   const [opMode, setOpMode] = useState<OperationMode>('edit');
   const [mediaType, setMediaType] = useState<MediaType>(() =>
     workspaceMode === 'video' ? 'video' : 'image'
@@ -92,12 +108,13 @@ export function useEngineConfig() {
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     if (typeof window !== 'undefined') {
-      return (
-        localStorage.getItem('rebe_selected_model_v1') ||
-        'openai/gpt-image-2.5-sunburst/edit'
-      );
+      const saved = localStorage.getItem('rebe_selected_model_v1');
+      if (saved === 'gemini-3.1-flash-image' || saved === 'gemini-3.1-flash-image-preview') {
+        return 'gemini-nano-banana-2.1';
+      }
+      return saved || 'openai/gpt-image-2.6-sunburst/edit';
     }
-    return 'openai/gpt-image-2.5-sunburst/edit';
+    return 'openai/gpt-image-2.6-sunburst/edit';
   });
 
   const [spicyApiKey, setSpicyApiKey] = useState<string>(() => {
@@ -125,6 +142,12 @@ export function useEngineConfig() {
       localStorage.setItem('rebe_selected_model_v1', selectedModel);
     } catch {}
   }, [selectedModel]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('rebe_thinking_level_v1', thinkingLevel);
+    } catch {}
+  }, [thinkingLevel]);
 
   useEffect(() => {
     try {
@@ -175,7 +198,7 @@ export function useEngineConfig() {
       if (mode === 'video') {
         setMediaType('video');
         setOpMode('edit');
-      } else if (mode === 'swap' || mode === 'dressup') {
+      } else if (mode === 'swap' || mode === 'dressup' || mode === 'matrix') {
         setMediaType('image');
         setOpMode('edit');
       } else {
@@ -248,6 +271,8 @@ export function useEngineConfig() {
     setIsBatchMode,
     tier,
     setTier,
+    thinkingLevel,
+    setThinkingLevel,
     opMode,
     setOpMode,
     mediaType,

@@ -82,6 +82,7 @@ export async function POST(req: NextRequest) {
       maxContextImages = 10,
       swapMode = false,
       dressUpMode = false,
+      thinkingLevel = 'medium',
       promptInjections
     }: {
       promptInjections?: Partial<PromptInjectionsConfig>;
@@ -400,8 +401,9 @@ export async function POST(req: NextRequest) {
       }, { status });
     }
 
-    // Assemble up to maxContextImages (3–10) Character Context Reference Images
-    const contextCap = Math.max(1, Math.min(Number(maxContextImages) || 10, 10));
+    // Assemble up to maxContextImages (up to 14 for Nano Banana 2.1, 10 for others) Character Context Reference Images
+    const maxAllowedCap = selectedModel === 'gemini-nano-banana-2.1' ? 14 : 10;
+    const contextCap = Math.max(1, Math.min(Number(maxContextImages) || 10, maxAllowedCap));
     const activeContextImages = Array.isArray(characterContextImages)
       ? characterContextImages.filter((c: any) => c && (c.base64 || c.base64Data) && c.enabled !== false).slice(0, contextCap)
       : [];
@@ -607,7 +609,7 @@ export async function POST(req: NextRequest) {
       parts.push({ text: finalUserPrompt });
     }
 
-    // Configure imageConfig according to model specs
+    // Configure imageConfig & thinkingConfig according to Nano Banana 2.1 specs
     const config: any = {};
     const targetSize = resolution === '4K' ? '4K' : resolution === '2K' ? '2K' : '1K';
 
@@ -616,6 +618,15 @@ export async function POST(req: NextRequest) {
       if (targetGeminiRatio) {
         config.imageConfig.aspectRatio = targetGeminiRatio;
       }
+      const normalizedThinking =
+        String(thinkingLevel).toLowerCase() === 'minimal'
+          ? 'MINIMAL'
+          : String(thinkingLevel).toLowerCase() === 'high'
+            ? 'HIGH'
+            : 'MEDIUM';
+      config.thinkingConfig = {
+        thinkingLevel: normalizedThinking
+      };
     } else if (targetGeminiRatio) {
       config.imageConfig = { aspectRatio: targetGeminiRatio };
     }

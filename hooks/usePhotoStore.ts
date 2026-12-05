@@ -8,6 +8,7 @@ import {
   ImageResolution,
   ImageModel,
   ProcessingTier,
+  ThinkingLevel,
   OperationMode,
   MediaType,
   VeoOption,
@@ -76,6 +77,41 @@ export interface ImageFile {
   versions?: ImageVersion[];
   activeVersionId?: string;
   selectedContextIds?: string[];
+  matrixMeta?: {
+    sceneId: string;
+    sceneTitle: string;
+    characterId: string;
+    characterName: string;
+    poseId: string;
+    poseLabel: string;
+  };
+}
+
+export interface MatrixBatchConfig {
+  scenes: Array<{
+    id: string;
+    title: string;
+    base64: string;
+    preview: string;
+    file?: File;
+  }>;
+  characters: Array<{
+    id: string;
+    name: string;
+    notes?: string;
+    refs: CharacterContextImage[];
+  }>;
+  poses: Array<{
+    id: string;
+    label: string;
+    base64: string;
+  }>;
+  mode: 'full' | 'random';
+  randomCharsPerScene: number;
+  randomPosesPerChar: number;
+  outfitMode: 'scene' | 'character' | 'wardrobe';
+  wardrobeRefs?: CharacterContextImage[];
+  customDirective?: string;
 }
 
 export interface QueueJob {
@@ -87,6 +123,7 @@ export interface QueueJob {
   resolution: ImageResolution;
   aspectRatio: any;
   tier: ProcessingTier;
+  thinkingLevel?: ThinkingLevel;
   opMode: OperationMode;
   mediaType: MediaType;
   veoOption: VeoOption;
@@ -123,6 +160,7 @@ interface UsePhotoStoreDeps {
   suffix: string;
   concurrencyLimit: number;
   tier: ProcessingTier;
+  thinkingLevel: ThinkingLevel;
   opMode: OperationMode;
   setOpMode: (m: OperationMode) => void;
   mediaType: MediaType;
@@ -175,6 +213,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     suffix,
     concurrencyLimit,
     tier,
+    thinkingLevel,
     opMode,
     setOpMode,
     mediaType,
@@ -224,6 +263,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isImprovingPrompt, setIsImprovingPrompt] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isQueuePaused, setIsQueuePaused] = useState(false);
   const [showAddressPrompt, setShowAddressPrompt] = useState(false);
   const [propertyAddress, setPropertyAddress] = useState('');
 
@@ -233,6 +273,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   }, [images]);
 
   const queueRef = useRef<QueueJob[]>([]);
+  const isQueuePausedRef = useRef(false);
   const activeWorkersRef = useRef<number>(0);
   const batchSessionsRef = useRef<Map<string, Batch>>(new Map());
   const batchMutexRef = useRef<Promise<void>>(Promise.resolve());
@@ -545,9 +586,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   );
 
   const runQueue = useCallback(async () => {
-    if (queueRef.current.length === 0) return;
+    if (isQueuePausedRef.current || queueRef.current.length === 0) return;
 
-    while (activeWorkersRef.current < concurrencyLimit && queueRef.current.length > 0) {
+    while (
+      !isQueuePausedRef.current &&
+      activeWorkersRef.current < concurrencyLimit &&
+      queueRef.current.length > 0
+    ) {
       const job = queueRef.current.shift();
       if (!job) break;
 
@@ -652,7 +697,8 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
             effectiveCap,
             !!currentJob.swapMode,
             activeInjections,
-            !!currentJob.dressUpMode
+            !!currentJob.dressUpMode,
+            currentJob.thinkingLevel || thinkingLevel || 'medium'
           );
 
           let finalResult = result;
@@ -799,6 +845,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     spicyApiKey,
     spicySize,
     spicyQuality,
+    thinkingLevel,
     model,
     appendToBatchSession
   ]);
@@ -1110,6 +1157,243 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       spicyQuality,
       maxContextImages,
       activeClothingImages,
+      promptInjections,
+      startBatchSession,
+      enqueueJobs
+    ]
+  );
+
+  const processMatrixBatch = useCallback(
+    async (config: MatrixBatchConfig) => {
+      const {
+        scenes,
+        characters,
+        poses,
+        mode,
+        randomCharsPerScene,
+        randomPosesPerChar,
+        outfitMode,
+        wardrobeRefs = [],
+        customDirective = ''
+      } = config;
+
+      if (scenes.length === 0 || characters.length === 0 || poses.length === 0) return;
+
+      const shuffleArray = <T,>(arr: T[]): T[] => {
+        const copy = [...arr];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      };
+
+      const combinations: Array<{
+        scene: MatrixBatchConfig['scenes'][number];
+        character: MatrixBatchConfig['characters'][number];
+        pose: MatrixBatchConfig['poses'][number];
+      }> = [];
+
+      if (mode === 'full') {
+        for (const scene of scenes) {
+          for (const character of characters) {
+            for (const pose of poses) {
+              combinations.push({ scene, character, pose });
+            }
+          }
+        }
+      } else {
+        const charCap = Math.max(1, Math.min(randomCharsPerScene, characters.length));
+        const poseCap = Math.max(1, Math.min(randomPosesPerChar, poses.length));
+        for (const scene of scenes) {
+          const sampledChars =
+            charCap >= characters.length
+              ? characters
+              : shuffleArray(characters).slice(0, charCap);
+          for (const character of sampledChars) {
+            const sampledPoses =
+              poseCap >= poses.length ? poses : shuffleArray(poses).slice(0, poseCap);
+            for (const pose of sampledPoses) {
+              combinations.push({ scene, character, pose });
+            }
+          }
+        }
+      }
+
+      if (combinations.length === 0) return;
+
+      const timeLabel = new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      const matrixSessionId = startBatchSession({
+        title: `Matrix Batch (${combinations.length}) — ${timeLabel}`,
+        prompt:
+          customDirective.trim() ||
+          `${scenes.length} Scenes × ${characters.length} Characters × ${poses.length} Poses (${mode === 'full' ? 'Full Matrix' : 'Randomizer'})`,
+        systemInstruction,
+        tags: ['Matrix', mode === 'full' ? 'Full Matrix' : 'Randomizer', resolution]
+      });
+
+      const refAnchorParam = buildRefAnchorParam();
+      const effectiveCap = Math.max(3, maxContextImages || 10);
+
+      const newImageFiles: ImageFile[] = [];
+      const jobs: QueueJob[] = [];
+
+      for (let idx = 0; idx < combinations.length; idx++) {
+        const { scene, character, pose } = combinations[idx];
+        const imageId = crypto.randomUUID();
+
+        const cleanScene =
+          scene.title.replace(/\.[^/.]+$/, '').replace(/[^\w.-]/g, '_') || 'Scene';
+        const cleanChar = character.name.replace(/[^\w.-]/g, '_') || 'Character';
+        const cleanPose = pose.label.replace(/[^\w.-]/g, '_') || 'Pose';
+        const structuredFilename = `${cleanScene}__${cleanChar}__${cleanPose}.jpg`;
+        const displayTitle = `${scene.title.replace(/\.[^/.]+$/, '')} · ${character.name} · ${pose.label}`;
+
+        const dummyFile = new File([], structuredFilename, {
+          type: 'image/jpeg'
+        });
+
+        // Build per-job context array: Character Identity Refs + Pose Diagram Ref + Optional Wardrobe Refs
+        const activeWardrobe =
+          outfitMode === 'wardrobe' ? wardrobeRefs.slice(0, 2) : [];
+        const maxCharRefs = Math.max(1, effectiveCap - 1 - activeWardrobe.length);
+        const charContext: CharacterContextImage[] = character.refs
+          .slice(0, maxCharRefs)
+          .map((ref, rIdx) => ({
+            ...ref,
+            name: `${character.name} Identity Ref #${rIdx + 1}`,
+            label: `CHARACTER IDENTITY REFERENCE (${character.name})`
+          }));
+
+        const poseContext: CharacterContextImage = {
+          id: `pose-${pose.id}`,
+          name: `Pose Diagram: ${pose.label}`,
+          base64: pose.base64,
+          mimeType: 'image/jpeg',
+          enabled: true,
+          label: `TARGET POSE & POSTURE DIAGRAM (${pose.label}) — COPY BODY POSTURE & LIMB ANGLES ONLY; IGNORE DIAGRAM FACE, STYLE & BACKGROUND`
+        };
+
+        const wardrobeContext: CharacterContextImage[] = activeWardrobe.map((w, wIdx) => ({
+          ...w,
+          name: `Wardrobe Outfit Ref #${wIdx + 1}`,
+          label: `LOCKED WARDROBE OUTFIT REFERENCE (${w.label || w.name || `Garment #${wIdx + 1}`})`
+        }));
+
+        const combinedContext: CharacterContextImage[] = [
+          ...charContext,
+          poseContext,
+          ...wardrobeContext
+        ];
+
+        const charImgIndices = charContext
+          .map((_, i) => `Image ${i + 2}`)
+          .join(', ');
+        const poseImgIndex = `Image ${charContext.length + 2}`;
+        const wardrobeImgIndices = wardrobeContext
+          .map((_, i) => `Image ${charContext.length + 3 + i}`)
+          .join(', ');
+
+        const outfitInstruction =
+          outfitMode === 'wardrobe' && wardrobeContext.length > 0
+            ? `4. WARDROBE & CLOTHING LOCK (${wardrobeImgIndices}): Dress ${character.name} in the exact garments, fabric texture, cut, and color shown in ${wardrobeImgIndices}, draped naturally for the new pose.`
+            : outfitMode === 'character'
+              ? `4. WARDROBE & STYLING: Dress ${character.name} in the signature outfit and styling shown in their Character Identity references (${charImgIndices}), adapted naturally to the scene lighting.`
+              : `4. WARDROBE & STYLING: Preserve the target scene's original outfit styling, fabric, and aesthetic from Image 1, naturally fitted to ${character.name}'s body in the new pose.`;
+
+        const charNotesLine = character.notes?.trim()
+          ? `Physical & Identity Traits for ${character.name}: ${character.notes.trim()}.`
+          : '';
+
+        const userDirectiveLine = customDirective.trim()
+          ? `Additional Creative Direction: ${customDirective.trim()}`
+          : '';
+
+        const matrixPrompt = [
+          `3-AXIS MATRIX COMPOSITE — SCENE AMBIANCE × CHARACTER IDENTITY × TARGET POSE:`,
+          `1. TARGET SCENE, LOCATION & LIGHTING (Image 1): Preserve the exact environment, architecture, background elements, depth of field, color grading, mood, and lighting direction from Image 1.`,
+          `2. CHARACTER IDENTITY REPLACEMENT (${charImgIndices || 'Character References'}): Replace the subject in Image 1 with ${character.name} from ${charImgIndices || 'the character references'}. Match ${character.name}'s exact facial bone structure, eyes, skin tone, hair color/texture, and body proportions with 100% photorealistic fidelity. ${charNotesLine}`,
+          `3. POSE & BODY POSTURE TRANSFER (${poseImgIndex} — "${pose.label}"): Reposition ${character.name} into the exact body posture, limb angles, head tilt, and gesture depicted in ${poseImgIndex} ("${pose.label}"). Treat ${poseImgIndex} strictly as a structural pose blueprint — completely ignore any stick-figure lines, skeleton diagram colors, mannequin surfaces, or background from ${poseImgIndex}.`,
+          outfitInstruction,
+          userDirectiveLine
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        newImageFiles.push({
+          id: imageId,
+          file: dummyFile,
+          preview: scene.preview,
+          status: 'queued',
+          finalPrompt: matrixPrompt,
+          reprocessPrompt: matrixPrompt,
+          title: displayTitle,
+          concept: `Matrix: ${scene.title} × ${character.name} × ${pose.label}`,
+          mediaType: 'image',
+          matrixMeta: {
+            sceneId: scene.id,
+            sceneTitle: scene.title.replace(/\.[^/.]+$/, ''),
+            characterId: character.id,
+            characterName: character.name,
+            poseId: pose.id,
+            poseLabel: pose.label
+          }
+        });
+
+        jobs.push({
+          taskId: crypto.randomUUID(),
+          imageId,
+          type: 'swap',
+          prompt: matrixPrompt,
+          systemInstruction,
+          resolution,
+          aspectRatio,
+          tier,
+          opMode: 'edit',
+          mediaType: 'image',
+          veoOption,
+          videoModel,
+          choreography,
+          referenceAnchor: refAnchorParam,
+          imageModelOption,
+          domain: studioDomain === 'none' ? 'none' : 'portrait',
+          selectedModel,
+          spicyApiKey,
+          spicySize,
+          spicyQuality,
+          sourceBase64: scene.base64,
+          title: displayTitle,
+          concept: `Matrix: ${scene.title} × ${character.name} × ${pose.label}`,
+          swapMode: true,
+          maxContextImages: combinedContext.length,
+          contextImagesOverride: combinedContext,
+          promptInjections,
+          batchSessionId: matrixSessionId
+        });
+      }
+
+      setImages((prev) => [...newImageFiles, ...prev]);
+      enqueueJobs(jobs);
+    },
+    [
+      systemInstruction,
+      resolution,
+      aspectRatio,
+      tier,
+      veoOption,
+      videoModel,
+      choreography,
+      buildRefAnchorParam,
+      imageModelOption,
+      studioDomain,
+      selectedModel,
+      spicyApiKey,
+      spicySize,
+      spicyQuality,
+      maxContextImages,
       promptInjections,
       startBatchSession,
       enqueueJobs
@@ -1508,6 +1792,28 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     );
   }, []);
 
+  const togglePauseQueue = useCallback(() => {
+    const next = !isQueuePausedRef.current;
+    isQueuePausedRef.current = next;
+    setIsQueuePaused(next);
+    if (!next) {
+      runQueue();
+    }
+  }, [runQueue]);
+
+  const cancelAllQueuedTasks = useCallback(() => {
+    const queuedCount = queueRef.current.length;
+    queueRef.current = [];
+    isQueuePausedRef.current = false;
+    setIsQueuePaused(false);
+    if (queuedCount > 0) {
+      setTotalToProcess((prev) => Math.max(0, prev - queuedCount));
+    }
+    setImages((prev) =>
+      prev.map((img) => (img.status === 'queued' ? { ...img, status: 'idle' } : img))
+    );
+  }, []);
+
   const retryTask = useCallback(
     (imageId: string) => {
       const img = imagesRef.current.find((i) => i.id === imageId);
@@ -1642,7 +1948,9 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
             ? 'character_swap_results.zip'
             : workspaceMode === 'dressup'
               ? 'virtual_dressup_results.zip'
-              : 'processed_studio_photos.zip';
+              : workspaceMode === 'matrix'
+                ? 'matrix_randomizer_results.zip'
+                : 'processed_studio_photos.zip';
 
       triggerBlobDownload(content, zipName);
       updateNetworkLog(logId, 'success', `Exported ${addedCount} files to ${zipName}`);
@@ -1740,6 +2048,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     processBatch,
     processSwapBatch,
     processDressUpBatch,
+    processMatrixBatch,
     generateBatchPrompts,
     generateTextToImage,
     setReprocessPrompt,
@@ -1747,6 +2056,9 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     pullTriggerPlate,
     pullTriggerMotion,
     cancelTask,
+    isQueuePaused,
+    togglePauseQueue,
+    cancelAllQueuedTasks,
     retryTask,
     downloadAll,
     downloadBatch

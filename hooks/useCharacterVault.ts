@@ -324,10 +324,79 @@ export function useCharacterVault(maxContextImages: number = 10) {
     });
   }, []);
 
+  const getRefsForProfile = useCallback(
+    (profileId: string): CharacterContextImage[] => {
+      const cap = Math.max(1, Math.min(maxContextImages || 10, 10));
+      return vaultState.refs
+        .filter((r) => r.profileId === profileId && r.enabled !== false && r.base64)
+        .slice(0, cap)
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          label: r.label,
+          base64: r.base64,
+          mimeType: r.mimeType,
+          enabled: true
+        }));
+    },
+    [vaultState.refs, maxContextImages]
+  );
+
+  const createProfileWithFiles = useCallback(
+    async (name: string, files: FileList | File[], notes = '') => {
+      const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) return null;
+
+      setIsUploadingRefs(true);
+      try {
+        const compressed = await Promise.all(
+          imageFiles.map((file) => compressReferenceImage(file, 1280, 0.85))
+        );
+        const profileId = crypto.randomUUID();
+        const now = Date.now();
+        const cap = maxContextImages ?? 10;
+
+        const newProfile: CharacterProfile = {
+          id: profileId,
+          name: name.trim() || `Character ${vaultState.profiles.length + 1}`,
+          notes,
+          createdAt: now,
+          updatedAt: now
+        };
+
+        const newRefs: CharacterVaultRef[] = compressed.map((item, idx) => ({
+          id: crypto.randomUUID(),
+          profileId,
+          name: item.name,
+          label: item.name.replace(/\.[^/.]+$/, '') || `Ref ${idx + 1}`,
+          base64: item.base64,
+          mimeType: item.mimeType,
+          enabled: idx < cap,
+          createdAt: now + idx
+        }));
+
+        setVaultState((prev) => ({
+          ...prev,
+          vaultEnabled: true,
+          profiles: [...prev.profiles, newProfile],
+          activeProfileId: profileId,
+          refs: [...prev.refs, ...newRefs]
+        }));
+        return profileId;
+      } finally {
+        setIsUploadingRefs(false);
+      }
+    },
+    [maxContextImages, vaultState.profiles.length]
+  );
+
   return {
     isVaultLoaded,
     isUploadingRefs,
     profiles: vaultState.profiles,
+    allRefs: vaultState.refs,
+    getRefsForProfile,
+    createProfileWithFiles,
     activeProfile,
     activeProfileId: vaultState.activeProfileId,
     setActiveProfileId,
