@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename);
 
 export default defineConfig([
     {
-        ignores: ['dist/**/*', '.next/**/*']
+        ignores: ['dist/**/*', '.next/**/*', 'public/assets/aistudio/**/*', '.aistudio/**/*']
     },
     ...next,
     firebaseRulesPlugin.configs['flat/recommended']

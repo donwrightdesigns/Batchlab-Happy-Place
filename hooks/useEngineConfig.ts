@@ -109,12 +109,15 @@ export function useEngineConfig() {
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('rebe_selected_model_v1');
-      if (saved === 'gemini-3.1-flash-image' || saved === 'gemini-3.1-flash-image-preview') {
-        return 'gemini-nano-banana-2.1';
+      if (
+        saved === 'gemini-3.1-flash-image' ||
+        saved === 'gemini-3.1-flash-image-preview'
+      ) {
+        return 'gemini-nano-banana-3';
       }
-      return saved || 'openai/gpt-image-2.6-sunburst/edit';
+      return saved || 'gemini-nano-banana-3';
     }
-    return 'openai/gpt-image-2.6-sunburst/edit';
+    return 'gemini-nano-banana-3';
   });
 
   const [spicyApiKey, setSpicyApiKey] = useState<string>(() => {

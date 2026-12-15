@@ -263,15 +263,18 @@ function mapResolutionToEnum(
 
   if (allowedEnum.includes(target)) return target;
 
-  // Fallback ladder when e.g. 4k is requested on a model that tops out at 2k or 1080p
+  // Fallback ladder when e.g. 4k is requested on a model that tops out at 3k, 2k, or 1080p
   const ladders: Record<string, string[]> = {
-    '4k': ['4k', '2k', '1.5k', '1080p', '768p', '720p', '1k', '480p'],
-    '2k': ['2k', '1.5k', '1080p', '768p', '720p', '1k', '480p'],
+    '4k': ['4k', '3k', '2k', '1.5k', '1080p', '768p', '720p', '1k', '480p'],
+    '3k': ['3k', '2k', '4k', '1.5k', '1080p', '1k'],
+    '2k': ['2k', '3k', '1.5k', '1080p', '768p', '720p', '1k', '480p'],
     '1.5k': ['1.5k', '2k', '1k', '768p', '720p'],
     '1k': ['1k', '1.5k', '768p', '720p', '480p', '2k'],
     '1080p': ['1080p', '2k', '768p', '720p', '4k', '480p'],
-    '720p': ['768p', '720p', '1080p', '480p'],
-    '480p': ['480p', '720p', '768p']
+    '768p': ['768p', '720p', '1080p', '480p'],
+    '720p': ['720p', '768p', '1080p', '480p', '360p'],
+    '480p': ['480p', '720p', '768p', '360p'],
+    '360p': ['360p', '480p', '720p']
   };
 
   for (const candidate of ladders[target] || []) {
@@ -447,7 +450,12 @@ export async function generateSpicyImage(
         }
       }
       const allowedRes: string[] | undefined =
-        props.resolution?.enum || (resolvedModel.includes('seedream') || resolvedModel.includes('qwen') ? ['1k', '1.5k', '2k'] : ['1k', '2k', '4k']);
+        props.resolution?.enum ||
+        (resolvedModel.includes('seedream')
+          ? ['1k', '1.5k', '2k', '3k']
+          : resolvedModel.includes('qwen')
+            ? ['1k', '1.5k', '2k']
+            : ['1k', '2k', '4k']);
       const mappedRes = mapResolutionToEnum(params.resolution, params.size, allowedRes);
       if (mappedRes && ('resolution' in props || !schema)) {
         input.resolution = mappedRes;
@@ -519,8 +527,8 @@ export async function editSpicyImage(
     const schemaMaxItems =
       typeof props.image_urls?.maxItems === 'number'
         ? props.image_urls.maxItems
-        : resolvedModel.includes('qwen')
-          ? 4
+        : resolvedModel.includes('sunburst')
+          ? 16
           : 10;
 
     // Total array capacity includes Image 1 (Target Scene) + reference images
@@ -595,7 +603,11 @@ export async function editSpicyImage(
     if (!schema || 'resolution' in props) {
       const allowedRes: string[] | undefined =
         props.resolution?.enum ||
-        (resolvedModel.includes('sunburst') ? ['1k', '2k', '4k'] : ['1k', '1.5k', '2k']);
+        (resolvedModel.includes('sunburst')
+          ? ['1k', '2k', '4k']
+          : resolvedModel.includes('seedream')
+            ? ['1k', '1.5k', '2k', '3k']
+            : ['1k', '1.5k', '2k']);
       const mappedRes = mapResolutionToEnum(params.resolution, params.size, allowedRes);
       if (mappedRes) {
         input.resolution = mappedRes;
@@ -604,6 +616,18 @@ export async function editSpicyImage(
 
     if ('output_format' in props && Array.isArray(props.output_format?.enum) && props.output_format.enum.includes('png')) {
       input.output_format = 'png';
+    }
+
+    // Optional binary PNG mask upload for models supporting mask_url (e.g. GPT Image 2.6 Sunburst Edit)
+    if (params.maskBase64 && (!schema || 'mask_url' in props)) {
+      const maskUpload = await uploadMediaIfNeeded(
+        client,
+        params.maskBase64,
+        'image/png',
+        spicyKey
+      );
+      input.mask_url = maskUpload.uri;
+      if (maskUpload.cacheKey) usedCacheKeys.push(maskUpload.cacheKey);
     }
 
     const task = await client.run({ model: resolvedModel, input }, { timeoutMs: 180000 });
@@ -644,14 +668,28 @@ export async function generateSpicyVideo(
     return { modelUsed: rawModel, error: 'No SPICY_API_KEY available', statusCode: 401 };
   }
 
-  const hasRefs = Boolean(params.referenceAnchorBase64 || (params.referenceAnchorUrls && params.referenceAnchorUrls.length > 0));
+  const hasMultiRefs = Boolean(
+    (params.extraVideoFrames && params.extraVideoFrames.length > 0) ||
+      params.referenceAnchorBase64 ||
+      (params.referenceAnchorUrls && params.referenceAnchorUrls.length > 0)
+  );
   let resolvedModel = normalizeSpicyModelId(rawModel);
-  if (rawModel === 'h3' || resolvedModel === 'minimax/h3/image-to-video') {
-    resolvedModel = hasRefs ? 'minimax/h3/reference-to-video' : 'minimax/h3/image-to-video';
+  if (rawModel === 'pvid' || rawModel === 'p-video' || resolvedModel.startsWith('pruna-ai/p-video-2-pro')) {
+    resolvedModel = hasMultiRefs
+      ? 'pruna-ai/p-video-2-pro/reference-to-video'
+      : 'pruna-ai/p-video-2-pro/image-to-video';
+  } else if (rawModel === 'h3' || resolvedModel === 'minimax/h3/image-to-video') {
+    resolvedModel = hasMultiRefs ? 'minimax/h3/reference-to-video' : 'minimax/h3/image-to-video';
   } else if (rawModel === 'seed' || resolvedModel === 'bytedance/seedance-2.5/image-to-video') {
-    resolvedModel = hasRefs ? 'bytedance/seedance-2.5/reference-to-video' : 'bytedance/seedance-2.5/image-to-video';
-  } else if (rawModel === 'wan3') {
-    resolvedModel = 'alibaba/wan-3.0-prime/image-to-video';
+    resolvedModel = hasMultiRefs ? 'bytedance/seedance-2.5/reference-to-video' : 'bytedance/seedance-2.5/image-to-video';
+  } else if (
+    rawModel === 'wan3' ||
+    resolvedModel === 'alibaba/happywan-prime/image-to-video' ||
+    resolvedModel === 'alibaba/wan-3.0-prime/image-to-video'
+  ) {
+    resolvedModel = hasMultiRefs
+      ? 'alibaba/happywan-prime/reference-to-video'
+      : 'alibaba/happywan-prime/image-to-video';
   }
 
   try {
@@ -678,6 +716,33 @@ export async function generateSpicyVideo(
         input.image_url = targetUpload.uri;
       } else {
         uploadedRefs.push(targetUpload.uri);
+      }
+    }
+
+    if (params.extraVideoFrames && params.extraVideoFrames.length > 0) {
+      for (const frame of params.extraVideoFrames) {
+        if (!frame?.base64) continue;
+        const extraUpload = await uploadMediaIfNeeded(
+          client,
+          frame.base64,
+          frame.mimeType || 'image/jpeg',
+          spicyKey
+        );
+        uploadedRefs.push(extraUpload.uri);
+      }
+    }
+
+    if (params.endFrameBase64) {
+      const endUpload = await uploadMediaIfNeeded(
+        client,
+        params.endFrameBase64,
+        params.endFrameMimeType || 'image/jpeg',
+        spicyKey
+      );
+      if ('last_image_url' in props || resolvedModel.includes('image-to-video')) {
+        input.last_image_url = endUpload.uri;
+      } else {
+        uploadedRefs.push(endUpload.uri);
       }
     }
 
@@ -713,12 +778,87 @@ export async function generateSpicyVideo(
       input.aspect_ratio = rawRatio;
     }
 
+    const rawRes = (params.resolution || '').trim().toLowerCase();
+    const isExactVideoRes = ['360p', '480p', '720p', '768p', '1080p', '2k', '4k'].includes(rawRes);
+    const desiredVideoRes = isExactVideoRes
+      ? rawRes
+      : rawRes === '4k'
+        ? '4k'
+        : rawRes === '2k'
+          ? '1080p'
+          : '720p';
+
     if ('resolution' in props) {
       const allowedRes: string[] | undefined = props.resolution?.enum;
-      const desiredVideoRes =
-        params.resolution === '4K' ? '4k' : params.resolution === '2K' ? '1080p' : '720p';
       const mappedRes = mapResolutionToEnum(desiredVideoRes, undefined, allowedRes);
       if (mappedRes) input.resolution = mappedRes;
+    } else if (!schema && isExactVideoRes) {
+      input.resolution = desiredVideoRes;
+    }
+
+    if (params.duration && ('duration_seconds' in props || !schema)) {
+      const durStr = String(params.duration).trim().toLowerCase();
+      const allowedDurations: number[] | undefined = props.duration_seconds?.enum;
+      if (durStr === 'auto' || durStr === '-1') {
+        if (Array.isArray(allowedDurations) && allowedDurations.includes(-1)) {
+          input.duration_seconds = -1;
+        }
+      } else {
+        const parsedSec = parseInt(durStr.replace(/[^\d]/g, ''), 10);
+        if (!Number.isNaN(parsedSec) && parsedSec > 0) {
+          if (Array.isArray(allowedDurations) && allowedDurations.length > 0) {
+            const positiveDurations = allowedDurations.filter((d) => d > 0);
+            if (positiveDurations.length > 0) {
+              const closest = positiveDurations.reduce((best, cur) =>
+                Math.abs(cur - parsedSec) < Math.abs(best - parsedSec) ? cur : best
+              );
+              input.duration_seconds = closest;
+            }
+          } else {
+            const minSec = typeof props.duration_seconds?.minimum === 'number' ? props.duration_seconds.minimum : 1;
+            const maxSec =
+              typeof props.duration_seconds?.maximum === 'number'
+                ? props.duration_seconds.maximum
+                : resolvedModel.includes('happywan')
+                  ? 45
+                  : 30;
+            input.duration_seconds = Math.max(minSec, Math.min(maxSec, parsedSec));
+          }
+        }
+      }
+    }
+
+    if (typeof params.generateAudio === 'boolean' && 'generate_audio' in props) {
+      input.generate_audio = params.generateAudio;
+    }
+    if (typeof params.enableThinking === 'boolean' && 'enable_thinking' in props) {
+      input.enable_thinking = params.enableThinking;
+    }
+    if (typeof params.enablePromptExpansion === 'boolean' && 'enable_prompt_expansion' in props) {
+      input.enable_prompt_expansion = params.enablePromptExpansion;
+    }
+    if (
+      params.generationMode &&
+      ('generation_mode' in props || resolvedModel.includes('p-video-2-pro'))
+    ) {
+      const allowedModes: string[] | undefined = props.generation_mode?.enum;
+      const desired = String(params.generationMode).toLowerCase();
+      if (!allowedModes || allowedModes.includes(desired)) {
+        input.generation_mode = desired;
+      } else if (desired === 'quality' && allowedModes.includes('speed')) {
+        // p-video-2-pro/reference-to-video supports cost|speed; gracefully map quality -> speed
+        input.generation_mode = 'speed';
+      } else if (allowedModes.length > 0) {
+        input.generation_mode = allowedModes[0];
+      }
+    }
+    if (
+      typeof params.seed === 'number' &&
+      Number.isFinite(params.seed) &&
+      params.seed >= 0 &&
+      'seed' in props
+    ) {
+      input.seed = Math.floor(params.seed);
     }
 
     const task = await client.run({ model: resolvedModel, input }, { timeoutMs: 300000 });
@@ -738,6 +878,126 @@ export async function generateSpicyVideo(
     return { url: assetUrl, modelUsed: resolvedModel };
   } catch (err) {
     console.error('SpicyAPI video exception:', err);
+    return mapErrorFromException(err, resolvedModel);
+  }
+}
+
+export interface DecomposedLayerResult {
+  index: number;
+  name: string;
+  mimeType: string;
+  base64?: string;
+  url?: string;
+}
+
+/**
+ * Decompose a finished image into an opaque base background plus separate transparent PNG layers
+ * using ByteDance SeedDream 5.5 Layer Decomposition on SpicyAPI.
+ */
+export async function decomposeSpicyLayers(params: {
+  base64Data: string;
+  mimeType?: string;
+  prompt?: string;
+  resolution?: string;
+  customApiKey?: string;
+}): Promise<{
+  layers?: DecomposedLayerResult[];
+  modelUsed: string;
+  error?: string;
+  statusCode?: number;
+}> {
+  const spicyKey = getSpicyApiKey(params.customApiKey);
+  const resolvedModel = 'bytedance/seedream-5.5/layer-decomposition';
+
+  if (!spicyKey) {
+    return {
+      error: 'No SpicyAPI Key configured — add your key in Config (⚙️) or switch to Nano Banana 3.',
+      modelUsed: resolvedModel,
+      statusCode: 401
+    };
+  }
+
+  try {
+    const client = createSpicyClient(spicyKey);
+    const schema = await getLiveModelSchema(client, resolvedModel);
+    const props = schema?.properties || {};
+
+    const uploaded = await uploadMediaIfNeeded(
+      client,
+      params.base64Data,
+      params.mimeType || 'image/jpeg',
+      spicyKey
+    );
+
+    const input: Record<string, unknown> = {
+      image_url: uploaded.uri
+    };
+
+    if (params.prompt && params.prompt.trim() && (!schema || 'prompt' in props)) {
+      input.prompt = params.prompt.trim();
+    }
+
+    if (!schema || 'resolution' in props) {
+      const allowedRes: string[] | undefined = props.resolution?.enum || ['1k', '1.5k', '2k', 'auto'];
+      const mappedRes = mapResolutionToEnum(params.resolution || '2k', undefined, allowedRes);
+      if (mappedRes) input.resolution = mappedRes;
+    }
+
+    if ('output_format' in props && Array.isArray(props.output_format?.enum) && props.output_format.enum.includes('png')) {
+      input.output_format = 'png';
+    }
+
+    const task = await client.run({ model: resolvedModel, input }, { timeoutMs: 240000 });
+    if (task.state !== 'succeeded') {
+      return {
+        error: task.errorMessage || `SpicyAPI layer decomposition ${task.state} (${task.errorCode || 'failed'})`,
+        modelUsed: resolvedModel,
+        statusCode: statusForTaskFailure(task)
+      };
+    }
+
+    const assets = task.output?.assets || [];
+    if (assets.length === 0) {
+      return {
+        error: 'SeedDream 5.5 returned no decomposed layer assets.',
+        modelUsed: resolvedModel,
+        statusCode: 502
+      };
+    }
+
+    const layers: DecomposedLayerResult[] = [];
+    for (let i = 0; i < assets.length; i++) {
+      const asset = assets[i];
+      let assetUrl: string | null = asset.url || null;
+      if (!assetUrl && asset.key) {
+        const ticket = await client.createDownloadUrl(task.taskId, asset.key);
+        assetUrl = ticket.url || null;
+      }
+      if (!assetUrl) continue;
+      const downloaded = await downloadAsDataUrl(assetUrl, 'image/png');
+      const mimeType =
+        downloaded.base64?.match(/^data:([^;]+);base64,/)?.[1] ||
+        (i === 0 ? 'image/jpeg' : 'image/png');
+      layers.push({
+        index: i,
+        name: i === 0 ? 'Layer 0 · Base Background' : `Layer ${i} · Foreground ${i}`,
+        mimeType,
+        base64: downloaded.base64,
+        url: downloaded.url
+      });
+    }
+
+    if (layers.length === 0) {
+      return {
+        error: 'Could not resolve downloadable layer assets from SeedDream 5.5.',
+        modelUsed: resolvedModel,
+        statusCode: 502
+      };
+    }
+
+    return { layers, modelUsed: resolvedModel };
+  } catch (err) {
+    console.error('SpicyAPI layer decomposition exception:', err);
     return mapErrorFromException(err, resolvedModel);
   }
 }

@@ -27,6 +27,16 @@ export async function POST(req: NextRequest) {
       referenceAnchor,
       domain = 'interior',
       spicyApiKey,
+      endFrameBase64,
+      endFrameMimeType,
+      extraVideoFrames,
+      videoDuration,
+      videoResolution,
+      generateAudio,
+      enableThinking,
+      enablePromptExpansion,
+      videoGenerationMode,
+      videoSeed,
       promptInjections
     } = await req.json();
 
@@ -68,12 +78,22 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 1. Try P-Video Turbo Engine if pvid or p-video is selected
-    if (videoModel === 'pvid' || videoModel === 'p-video' || videoModel.includes('p-video')) {
+    const isPVideoSelected =
+      videoModel === 'pvid' ||
+      videoModel === 'p-video' ||
+      videoModel.includes('p-video') ||
+      videoModel.includes('pruna');
+
+    // 1. Optional legacy P-Video webhook when P_VIDEO_API_KEY is explicitly configured
+    if (isPVideoSelected && (process.env.P_VIDEO_API_KEY || process.env.P_VIDEO_KEY)) {
       const pvidRes = await generatePVideo({
         prompt: motionPrompt,
         base64Data,
         mimeType,
+        endFrameBase64,
+        endFrameMimeType,
+        extraVideoFrames,
+        duration: videoDuration,
         aspectRatio,
         resolution,
         choreographySnippet: choreography,
@@ -100,7 +120,7 @@ export async function POST(req: NextRequest) {
               videoUrl: pvidRes.url
             });
           }
-        } catch (e) {
+        } catch {
           return NextResponse.json({
             url: pvidRes.url,
             modelUsed: 'p-video-turbo'
@@ -109,18 +129,34 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Try SpicyAPI if H3, Seeddance, or WAN 3.0 is selected
-    const isSpicy = videoModel === 'h3' || videoModel === 'seed' || videoModel === 'wan3' ||
-      videoModel.includes('minimax') || videoModel.includes('seedance') || videoModel.includes('wan');
+    // 2. SpicyAPI Video Suite (P-Video 2 Pro, MiniMax H3, Seeddance 2.5, HappyWan Prime)
+    const isSpicy =
+      isPVideoSelected ||
+      videoModel === 'h3' ||
+      videoModel === 'seed' ||
+      videoModel === 'wan3' ||
+      videoModel.includes('minimax') ||
+      videoModel.includes('seedance') ||
+      videoModel.includes('happywan') ||
+      videoModel.includes('wan');
 
     if (isSpicy) {
       const spicyRes = await generateSpicyVideo({
         prompt: motionPrompt,
         base64Data,
         mimeType,
+        endFrameBase64,
+        endFrameMimeType,
+        extraVideoFrames,
+        duration: videoDuration,
         model: videoModel,
         aspectRatio,
-        resolution,
+        resolution: videoResolution || resolution,
+        generateAudio,
+        enableThinking,
+        enablePromptExpansion,
+        generationMode: videoGenerationMode,
+        seed: typeof videoSeed === 'number' ? videoSeed : null,
         choreographySnippet: choreography,
         referenceAnchorBase64: referenceAnchor?.base64,
         customApiKey: spicyApiKey
@@ -168,25 +204,65 @@ export async function POST(req: NextRequest) {
       }, { status });
     }
 
-    // 2. Official Gemini Omni 1.1 Native Video Generation via Interactions API
+    // 3. Official Gemini Omni 1.2 Native Video Generation via Interactions API
     const targetAspect = aspectRatio === '9:16' ? '9:16' : '16:9';
 
     const inputParts: any[] = [];
+    const MAX_OMNI_IMAGES = 6;
+    let omniImageCount = 0;
+
     if (base64Data) {
       inputParts.push({
         type: "image",
         mime_type: mimeType || "image/jpeg",
         data: base64Data
       });
+      omniImageCount++;
+    }
+
+    const safeExtraFrames = Array.isArray(extraVideoFrames) ? extraVideoFrames : [];
+    const reserveForEndFrame = endFrameBase64 ? 1 : 0;
+    for (const frame of safeExtraFrames) {
+      if (omniImageCount >= MAX_OMNI_IMAGES - reserveForEndFrame) break;
+      const raw = frame?.base64;
+      if (!raw) continue;
+      const fMime = frame.mimeType || (raw.match(/data:([^;]+);base64,/)?.[1]) || "image/jpeg";
+      const fData = raw.includes(",") ? raw.split(",")[1] : raw;
+      if (!fData) continue;
+      inputParts.push({
+        type: "image",
+        mime_type: fMime,
+        data: fData
+      });
+      omniImageCount++;
+    }
+
+    if (endFrameBase64 && omniImageCount < MAX_OMNI_IMAGES) {
+      const endMime =
+        endFrameMimeType ||
+        (endFrameBase64.match(/data:([^;]+);base64,/)?.[1]) ||
+        "image/jpeg";
+      const endData = endFrameBase64.includes(",")
+        ? endFrameBase64.split(",")[1]
+        : endFrameBase64;
+      if (endData) {
+        inputParts.push({
+          type: "image",
+          mime_type: endMime,
+          data: endData
+        });
+        omniImageCount++;
+      }
     }
 
     // Include /c Reference Anchor if supplied
-    if (referenceAnchor?.base64) {
+    if (referenceAnchor?.base64 && omniImageCount < MAX_OMNI_IMAGES) {
       inputParts.push({
         type: "image",
         mime_type: referenceAnchor.mimeType || "image/jpeg",
         data: referenceAnchor.base64.includes(",") ? referenceAnchor.base64.split(",")[1] : referenceAnchor.base64
       });
+      omniImageCount++;
       const anchorPrefix =
         isBlankSlate && typeof promptInjections?.videoReferenceAnchorPrefix !== 'string'
           ? ''
@@ -196,21 +272,50 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (endFrameBase64 && safeExtraFrames.length === 0) {
+      motionPrompt = `Interpolate smoothly from the first image (starting keyframe) to the second image (ending keyframe). ${motionPrompt}`.trim();
+    } else if (endFrameBase64 && safeExtraFrames.length > 0) {
+      motionPrompt = `Begin from the first image, incorporate the middle storyboard reference frames, and conclude cleanly on the final ending keyframe image. ${motionPrompt}`.trim();
+    } else if (safeExtraFrames.length > 0) {
+      motionPrompt = `Use all ${omniImageCount} provided reference images together in the generated video sequence. ${motionPrompt}`.trim();
+    }
+
     inputParts.push({
       type: "text",
       text: motionPrompt
     });
 
+    const responseFormat: Record<string, any> = {
+      type: 'video',
+      aspect_ratio: targetAspect
+    };
+    const rawOmniRes = String(videoResolution || resolution || '').trim().toLowerCase();
+    const mappedOmniRes =
+      ['360p', '720p', '1080p', '4k'].includes(rawOmniRes)
+        ? rawOmniRes
+        : rawOmniRes === '2k'
+          ? '1080p'
+          : rawOmniRes === '1k'
+            ? '720p'
+            : undefined;
+    if (mappedOmniRes) {
+      responseFormat.resolution = mappedOmniRes;
+    }
+    if (videoDuration && String(videoDuration).toLowerCase() !== 'auto') {
+      const sec = parseInt(String(videoDuration).replace(/[^\d]/g, ''), 10);
+      if (!Number.isNaN(sec) && sec >= 3 && sec <= 15) {
+        const clampedSec = endFrameBase64 ? Math.min(10, sec) : sec;
+        responseFormat.duration = `${clampedSec}s`;
+      }
+    }
+
     const interaction = await ai.interactions.create({
-      model: 'gemini-omni-1.1-flash',
+      model: 'gemini-omni-1.2-flash',
       input: inputParts.length === 1 && !base64Data ? motionPrompt : inputParts,
       background: false,
       store: false,
       stream: false,
-      response_format: {
-        type: 'video',
-        aspect_ratio: targetAspect
-      }
+      response_format: responseFormat
     }, { timeout: 300000 });
 
     const videoPart = interaction.output_video;
@@ -218,7 +323,7 @@ export async function POST(req: NextRequest) {
       const mime = videoPart.mime_type || 'video/mp4';
       return NextResponse.json({
         base64: `data:${mime};base64,${videoPart.data}`,
-        modelUsed: `gemini-omni-1.1-flash (${videoModel.toUpperCase()})`
+        modelUsed: `gemini-omni-1.2-flash (${videoModel.toUpperCase()})`
       });
     }
 
@@ -227,12 +332,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         operationName: interaction.id,
         pending: true,
-        message: "Video rendering in progress with Gemini Omni 1.1.",
-        modelUsed: 'gemini-omni-1.1-flash'
+        message: "Video rendering in progress with Gemini Omni 1.2.",
+        modelUsed: 'gemini-omni-1.2-flash'
       });
     }
 
-    throw new Error("Gemini Omni 1.1 completed without producing video data");
+    throw new Error("Gemini Omni 1.2 completed without producing video data");
   } catch (error: any) {
     console.error("Video Generation Route Error:", error);
     return NextResponse.json({ 

@@ -90,8 +90,8 @@ Rules for Critique & Direction:
    - Camera Elevation & Angle: ${elevationGuidance}
    - Materials & Physics: ${materialGuidance}
 3. Provide TWO direct, production-ready actionable triggers:
-   - Trigger 1: High-fidelity plate generation prompt (still plate, tuned for Z-Image / Gemini 3.1 Flash Image)
-   - Trigger 2: High-end motion camera animation prompt (video motion, tuned for Gemini Omni 1.1 Flash, P-Video Turbo, or MiniMax H3)
+   - Trigger 1: High-fidelity plate generation prompt (still plate, tuned for Z-Image / Gemini Nano Banana 3)
+   - Trigger 2: High-end motion camera animation prompt (video motion, tuned for Gemini Omni 1.2 Flash, P-Video 2 Pro, HappyWan Prime, or MiniMax H3)
 
 CRITICAL: Return your response strictly as valid JSON with the following structure:
 {
@@ -137,7 +137,7 @@ CRITICAL: Return your response strictly as valid JSON with the following structu
       : "Evaluate the current architectural composition and recommend a cinematic twilight mood with camera flight.";
 
     const chat = genAI.chats.create({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       config: {
         systemInstruction,
         responseMimeType: "application/json"
@@ -172,7 +172,7 @@ CRITICAL: Return your response strictly as valid JSON with the following structu
           },
           {
             type: "video",
-            label: "Pull Trigger: Animate Plate (Omni 1.1)",
+            label: "Pull Trigger: Animate Plate (Omni 1.2)",
             prompt: "Smooth cinematic forward dolly in, gentle breeze through foliage and subtle water ripples.",
             videoModel: "omni",
             choreography: "dolly_in",

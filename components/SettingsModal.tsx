@@ -210,9 +210,8 @@ export function SettingsModal({
     selectedModel === 'alibaba/qwen-image-2.1-turbo/edit' ||
     selectedModel === 'alibaba/wan-2.7-image-i2i-spicy';
 
-  const isStandardGemini =
-    selectedModel === 'gemini-nano-banana-2.1';
-
+  const isStandardGemini = selectedModel === 'gemini-nano-banana-3';
+  const isClassicNano21 = selectedModel === 'gemini-nano-banana-2.1';
   const isDraftGemini = selectedModel === 'gemini-3.1-flash-lite-image';
 
   // 3. Video Endpoints
@@ -230,6 +229,8 @@ export function SettingsModal({
     veoModel === 'seed';
 
   const isWan30 =
+    veoModel === 'alibaba/happywan-prime/image-to-video' ||
+    veoModel === 'alibaba/happywan-prime/reference-to-video' ||
     veoModel === 'alibaba/wan-3.0-prime/image-to-video' ||
     veoModel === 'alibaba/wan-3.0-pro/image-to-video' ||
     veoModel === 'alibaba/wan-2.7-i2v-spicy' ||
@@ -659,7 +660,7 @@ export function SettingsModal({
                       <span className="truncate">SEEDDREAM 5.5</span>
                     </div>
                     <div className="text-[9px] font-mono text-cyan-300/80 mt-0.5 truncate">
-                      ★ Unified 1K-4K (T2I)
+                      ★ Unified 1K–3K (T2I)
                     </div>
                   </div>
                   {isSeedDream55T2I && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
@@ -677,7 +678,7 @@ export function SettingsModal({
                   <span>IMG 2 IMG (I2I — EDIT STILLS)</span>
                 </span>
                 <span className="text-[10px] font-mono italic text-white/45">
-                  SeedDream 5.5 (1K-4K), GPT 2.5 Sunburst, Qwen &amp; Gemini
+                  SeedDream 5.5 (1K–3K), GPT 2.6 Sunburst, Qwen &amp; Gemini
                 </span>
               </div>
 
@@ -703,13 +704,13 @@ export function SettingsModal({
                       <span className="truncate">SEEDDREAM 5.5</span>
                     </div>
                     <div className="text-[9px] font-mono text-cyan-300 mt-0.5 truncate font-semibold">
-                      ★ 1K → 4K Edit
+                      ★ 1K → 3K Edit
                     </div>
                   </div>
                   {isSeedDream55Edit && <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
                 </button>
 
-                {/* GPT 2.5 Sunburst (Premium I2I) */}
+                {/* GPT 2.6 Sunburst (Premium I2I) */}
                 <button
                   type="button"
                   onClick={() => {
@@ -765,11 +766,11 @@ export function SettingsModal({
                   {isQwenEditI2I && <Check className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />}
                 </button>
 
-                {/* Standard Gemini Nano 2.1 */}
+                {/* Standard Gemini Nano Banana 3 */}
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedModel('gemini-nano-banana-2.1');
+                    setSelectedModel('gemini-nano-banana-3');
                     if (resolution === '1K') setResolution('2K');
                   }}
                   className={cn(
@@ -785,10 +786,36 @@ export function SettingsModal({
                       <span className="truncate">STANDARD</span>
                     </div>
                     <div className="text-[9px] font-mono text-white/45 mt-0.5 truncate">
-                      Nano 2.1 Flex
+                      Nano Banana 3
                     </div>
                   </div>
                   {isStandardGemini && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}
+                </button>
+
+                {/* Classic Gemini Nano Banana 2.1 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedModel('gemini-nano-banana-2.1');
+                    if (resolution === '1K') setResolution('2K');
+                  }}
+                  className={cn(
+                    "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer",
+                    isClassicNano21
+                      ? "bg-indigo-500/15 border-indigo-400 text-white shadow-lg shadow-indigo-500/10"
+                      : "bg-zinc-900/70 border-white/10 text-white/60 hover:text-white hover:border-white/20"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
+                      <Sparkles className={cn("w-3 h-3 shrink-0", isClassicNano21 ? "text-indigo-400" : "text-white/40")} />
+                      <span className="truncate">CLASSIC 2.1</span>
+                    </div>
+                    <div className="text-[9px] font-mono text-white/45 mt-0.5 truncate">
+                      Nano Banana 2.1
+                    </div>
+                  </div>
+                  {isClassicNano21 && <Check className="w-3.5 h-3.5 text-indigo-400 shrink-0" />}
                 </button>
 
                 {/* Draft Nano Lite */}
@@ -818,16 +845,16 @@ export function SettingsModal({
                 </button>
               </div>
 
-              {/* Nano Banana 2.1 Configurable Thinking Level (Minimal / Medium / High) */}
+              {/* Nano Banana 3 Configurable Thinking Level (Minimal / Medium / High) */}
               {setThinkingLevel && (
                 <div className="mt-2 p-2.5 rounded-2xl bg-zinc-900/80 border border-blue-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-black uppercase tracking-wider text-blue-300">
-                        Nano Banana 2.1 Thinking Level
+                        Nano Banana 3 Thinking Level
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-[9px] font-mono text-blue-300">
-                        Up to 14 Refs · Gemini 3.6 Flash
+                        Up to 14 Refs · 1K–4K
                       </span>
                     </div>
                     <p className="text-[9.5px] font-mono text-white/50">
@@ -864,26 +891,26 @@ export function SettingsModal({
 
             <div className="border-t border-white/10" />
 
-            {/* 3. VIDEO / MOTION ENDPOINTS (SPICYAPI & P-VIDEO) */}
+            {/* 3. VIDEO / MOTION ENDPOINTS (SPICYAPI & GEMINI OMNI 1.2) */}
             <div className="space-y-2.5">
               <div className="flex items-baseline justify-between px-0.5">
                 <span className="text-[11px] font-black uppercase tracking-wider text-orange-400 flex items-center gap-1.5">
                   <Film className="w-3.5 h-3.5" />
-                  <span>VIDEO / MOTION ENDPOINTS (P-VIDEO &amp; SPICYAPI)</span>
+                  <span>VIDEO / MOTION ENDPOINTS (SPICYAPI &amp; OMNI 1.2)</span>
                 </span>
                 <span className="text-[10px] font-mono text-white/50">
-                  {veoModel.split('/').slice(-1)[0]} · {videoDuration}s · {videoSize} · {videoAspectRatio}
+                  {veoModel.split('/').slice(-1)[0]} · {videoDuration === -1 ? 'Auto' : `${videoDuration}s`} · {videoSize} · {videoAspectRatio}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {/* P-VIDEO (PRUNA) - Cheapest & Fastest */}
+                {/* P-VIDEO 2 PRO (PRUNA AI - SpicyAPI) */}
                 <button
                   type="button"
                   onClick={() => {
-                    setVeoModel?.('p-video');
+                    setVeoModel?.('pvid');
                     setVideoDuration?.(5);
-                    setVideoSize?.('720p');
+                    setVideoSize?.('768p');
                     setVideoAspectRatio?.('16:9');
                   }}
                   className={cn(
@@ -896,10 +923,10 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
                       <Zap className={cn("w-3 h-3 shrink-0", isPVideo ? "text-emerald-400" : "text-white/40")} />
-                      <span className="truncate">P-VIDEO (PRUNA)</span>
+                      <span className="truncate">P-VIDEO 2 PRO</span>
                     </div>
                     <div className="text-[9.5px] font-mono text-emerald-300 mt-0.5 truncate font-semibold">
-                      ★ Cheapest &amp; Quickest (Env Key)
+                      5–15s · 480p / 768p · SpicyAPI
                     </div>
                   </div>
                   {isPVideo && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
@@ -909,10 +936,10 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setVeoModel?.('minimax/h3/reference-to-video');
-                    setVideoDuration?.(5);
+                    setVeoModel?.('h3');
+                    setVideoDuration?.(6);
                     setVideoSize?.('768p');
-                    setVideoAspectRatio?.('21:9');
+                    setVideoAspectRatio?.('16:9');
                   }}
                   className={cn(
                     "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer",
@@ -927,7 +954,7 @@ export function SettingsModal({
                       <span className="truncate">MINIMAX H3</span>
                     </div>
                     <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
-                      5s · 768p · 21:9 Ref2V
+                      4–30s · 480p / 768p / 2K
                     </div>
                   </div>
                   {isMinimaxH3 && <Check className="w-3.5 h-3.5 text-orange-400 shrink-0" />}
@@ -937,8 +964,8 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setVeoModel?.('bytedance/seedance-2.5/image-to-video');
-                    setVideoDuration?.(5);
+                    setVeoModel?.('seed');
+                    setVideoDuration?.(6);
                     setVideoSize?.('720p');
                     setVideoAspectRatio?.('16:9');
                   }}
@@ -955,17 +982,17 @@ export function SettingsModal({
                       <span className="truncate">SEEDDANCE 2.5</span>
                     </div>
                     <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
-                      5s · ByteDance Motion
+                      4–30s · 480p–4K · Audio
                     </div>
                   </div>
                   {isSeedance25 && <Check className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
                 </button>
 
-                {/* WAN 3.0 */}
+                {/* HappyWan Prime (Alibaba Dec 2026) */}
                 <button
                   type="button"
                   onClick={() => {
-                    setVeoModel?.('alibaba/wan-3.0-prime/image-to-video');
+                    setVeoModel?.('wan3');
                     setVideoDuration?.(5);
                     setVideoSize?.('720p');
                     setVideoAspectRatio?.('16:9');
@@ -980,10 +1007,10 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
                       <Zap className={cn("w-3 h-3 shrink-0", isWan30 ? "text-purple-400" : "text-white/40")} />
-                      <span className="truncate">WAN 3.0</span>
+                      <span className="truncate">HAPPYWAN PRIME</span>
                     </div>
                     <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
-                      Alibaba Prime 1st→Last
+                      Auto / 2–45s · 480p–1080p
                     </div>
                   </div>
                   {isWan30 && <Check className="w-3.5 h-3.5 text-purple-400 shrink-0" />}
@@ -993,9 +1020,10 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => {
-                    setVeoModel?.('gemini-omni-1.2-flash');
+                    setVeoModel?.('omni');
                     setVideoAspectRatio?.('16:9');
-                    setVideoDuration?.(5);
+                    setVideoDuration?.(10);
+                    setVideoSize?.('720p');
                   }}
                   className={cn(
                     "p-2.5 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer",
@@ -1007,10 +1035,10 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="text-[11px] font-black tracking-wide uppercase flex items-center gap-1">
                       <Video className={cn("w-3 h-3 shrink-0", isOmniVideo ? "text-blue-400" : "text-white/40")} />
-                      <span className="truncate">GEMINI OMNI 1.1</span>
+                      <span className="truncate">GEMINI OMNI 1.2</span>
                     </div>
                     <div className="text-[9.5px] font-mono text-white/45 mt-0.5 truncate">
-                      Google Official Interactions
+                      3–15s · 360p–4K · Interactions
                     </div>
                   </div>
                   {isOmniVideo && <Check className="w-3.5 h-3.5 text-blue-400 shrink-0" />}

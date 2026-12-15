@@ -95,9 +95,14 @@ const DRESSUP_MODIFIERS = [
 
 const QUICK_DRESSUP_MODELS = [
   {
+    id: 'gemini-nano-banana-3',
+    label: 'Nano Banana 3',
+    cap: '14 Refs · HQ'
+  },
+  {
     id: 'gemini-nano-banana-2.1',
     label: 'Nano Banana 2.1',
-    cap: '10 Refs · HQ'
+    cap: '14 Refs · Classic'
   },
   {
     id: 'gemini-3.1-flash-lite-image',
@@ -107,7 +112,7 @@ const QUICK_DRESSUP_MODELS = [
   {
     id: 'bytedance/seedream-5.5/edit',
     label: 'SeedDream 5.5 Edit',
-    cap: '10 Refs · 1K-4K'
+    cap: '9 Refs · 1K-3K'
   }
 ];
 

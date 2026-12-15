@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
         : DEFAULT_PROMPT_INJECTIONS.parsePromptsSystemPrompt;
 
     const response = await genAI.models.generateContent({
-      model: "gemini-3.7-flash",
+      model: "gemini-4-hydrogen",
       contents: [
         {
           text: `Please parse and extract all visual prompts and text overlays from the following document:\n\n---\n${text}\n---`
@@ -74,8 +74,7 @@ export async function POST(req: NextRequest) {
       config: {
         systemInstruction,
         responseMimeType: "application/json",
-        responseSchema: promptSchema,
-        temperature: 0.2
+        responseSchema: promptSchema
       }
     });
 

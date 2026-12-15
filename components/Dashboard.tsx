@@ -68,6 +68,18 @@ export default function Dashboard() {
     setChoreography,
     videoDuration,
     setVideoDuration,
+    videoResolution,
+    setVideoResolution,
+    videoGenerateAudio,
+    setVideoGenerateAudio,
+    videoEnableThinking,
+    setVideoEnableThinking,
+    videoEnablePromptExpansion,
+    setVideoEnablePromptExpansion,
+    videoGenerationMode,
+    setVideoGenerationMode,
+    videoSeed,
+    setVideoSeed,
     referenceAnchor,
     toggleReferenceAnchor,
     showDirectorDrawer,
@@ -270,6 +282,7 @@ export default function Dashboard() {
           setTier={setTier}
           concurrencyLimit={concurrencyLimit}
           selectedModel={selectedModel}
+          setSelectedModel={setSelectedModel}
           activeModelName={activeModelCapabilities.name}
           referenceAnchor={referenceAnchor}
           toggleReferenceAnchor={toggleReferenceAnchor}
@@ -412,6 +425,18 @@ export default function Dashboard() {
           setChoreography={setChoreography}
           videoDuration={videoDuration}
           setVideoDuration={setVideoDuration}
+          videoResolution={videoResolution}
+          setVideoResolution={setVideoResolution}
+          videoGenerateAudio={videoGenerateAudio}
+          setVideoGenerateAudio={setVideoGenerateAudio}
+          videoEnableThinking={videoEnableThinking}
+          setVideoEnableThinking={setVideoEnableThinking}
+          videoEnablePromptExpansion={videoEnablePromptExpansion}
+          setVideoEnablePromptExpansion={setVideoEnablePromptExpansion}
+          videoGenerationMode={videoGenerationMode}
+          setVideoGenerationMode={setVideoGenerationMode}
+          videoSeed={videoSeed}
+          setVideoSeed={setVideoSeed}
           aspectRatio={aspectRatio}
           setAspectRatio={setAspectRatio}
           prompt={prompt}
@@ -494,6 +519,8 @@ export default function Dashboard() {
             onOpenCharacterDrawer={() => setShowCharacterDrawer(true)}
             isReferenceAnchor={referenceAnchor?.id === selectedImage.id}
             toggleReferenceAnchor={toggleReferenceAnchor}
+            spicyApiKey={spicyApiKey}
+            resolution={resolution}
             analysisSuggestions={analysisSuggestions}
             onAnimateVideo={pullTriggerMotion}
           />
@@ -600,6 +627,12 @@ export default function Dashboard() {
         }}
         videoAspectRatio={aspectRatio === 'auto' ? '16:9' : aspectRatio}
         setVideoAspectRatio={setAspectRatio}
+        videoSize={videoResolution}
+        setVideoSize={setVideoResolution}
+        videoDuration={
+          videoDuration === 'auto' ? -1 : parseInt(String(videoDuration).replace(/[^\d]/g, ''), 10) || 5
+        }
+        setVideoDuration={(d: number) => setVideoDuration(d === -1 ? 'auto' : `${d}s`)}
         resolution={resolution}
         setResolution={(r: any) => setResolution(r)}
         spicySize={spicySize}

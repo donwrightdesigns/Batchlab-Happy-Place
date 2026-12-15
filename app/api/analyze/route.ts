@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     }
 
     const activeModel =
-      model && !model.includes("-image") ? model : "gemini-4-hydrogen";
+      model && !model.includes("-image") ? model : "gemini-4-neon";
 
     const result = await genAI.models.generateContent({
       model: activeModel,

@@ -1,10 +1,11 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ImageReferenceType } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 import { 
   isSpicyModel,
   isSpicyT2IModel, 
   isSpicyI2IModel,
-  resolveSpicyEditModel
+  resolveSpicyEditModel,
+  resolveSpicyT2IModel
 } from "@/lib/spicy";
 import {
   generateSpicyVideo,
@@ -22,6 +23,18 @@ import {
 const genAI = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || "",
   httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build'
+    }
+  }
+});
+
+// Dedicated v1beta client for Nano Banana 3 hard binary mask inpainting
+const genAIBeta = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY || "",
+  apiVersion: "v1beta",
+  httpOptions: {
+    timeout: 300_000,
     headers: {
       'User-Agent': 'aistudio-build'
     }
@@ -83,6 +96,17 @@ export async function POST(req: NextRequest) {
       swapMode = false,
       dressUpMode = false,
       thinkingLevel = 'medium',
+      endFrameBase64,
+      endFrameMimeType,
+      extraVideoFrames,
+      videoDuration,
+      videoResolution,
+      generateAudio,
+      enableThinking,
+      enablePromptExpansion,
+      videoGenerationMode,
+      videoSeed,
+      maskBase64,
       promptInjections
     }: {
       promptInjections?: Partial<PromptInjectionsConfig>;
@@ -131,12 +155,22 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Check P-Video Turbo Engine
-      if (activeVideoModel === 'pvid' || activeVideoModel === 'p-video' || activeVideoModel.includes('p-video')) {
+      const isPVideoSelected =
+        activeVideoModel === 'pvid' ||
+        activeVideoModel === 'p-video' ||
+        activeVideoModel.includes('p-video') ||
+        activeVideoModel.includes('pruna');
+
+      // Use legacy direct P-Video webhook only when explicitly configured with P_VIDEO_API_KEY
+      if (isPVideoSelected && (process.env.P_VIDEO_API_KEY || process.env.P_VIDEO_KEY)) {
         const pvidRes = await generatePVideo({
           prompt: motionPrompt,
           base64Data,
           mimeType,
+          endFrameBase64,
+          endFrameMimeType,
+          extraVideoFrames,
+          duration: videoDuration,
           model: 'pvid',
           aspectRatio: targetAspect,
           resolution,
@@ -164,23 +198,39 @@ export async function POST(req: NextRequest) {
               });
             }
           } catch (e) {
-            console.warn("Could not buffer P-Video URL, returning URL signal:", e);
+            console.warn("Could not buffer P-Video URL, checking SpicyAPI:", e);
           }
         }
       }
 
-      // Check SpicyAPI models (h3, seed, wan3 or full path)
-      const isSpicyVideo = activeVideoModel === 'h3' || activeVideoModel === 'seed' || activeVideoModel === 'wan3' ||
-        activeVideoModel.includes('minimax') || activeVideoModel.includes('seedance') || activeVideoModel.includes('wan');
+      // Check SpicyAPI video models (P-Video 2 Pro, MiniMax H3, Seeddance 2.5, HappyWan Prime)
+      const isSpicyVideo =
+        isPVideoSelected ||
+        activeVideoModel === 'h3' ||
+        activeVideoModel === 'seed' ||
+        activeVideoModel === 'wan3' ||
+        activeVideoModel.includes('minimax') ||
+        activeVideoModel.includes('seedance') ||
+        activeVideoModel.includes('happywan') ||
+        activeVideoModel.includes('wan');
 
       if (isSpicyVideo) {
         const spicyRes = await generateSpicyVideo({
           prompt: motionPrompt,
           base64Data,
           mimeType,
+          endFrameBase64,
+          endFrameMimeType,
+          extraVideoFrames,
+          duration: videoDuration,
           model: activeVideoModel,
-          aspectRatio: targetAspect,
-          resolution,
+          aspectRatio: aspectRatio || targetAspect,
+          resolution: videoResolution || resolution,
+          generateAudio,
+          enableThinking,
+          enablePromptExpansion,
+          generationMode: videoGenerationMode,
+          seed: typeof videoSeed === 'number' ? videoSeed : null,
           choreographySnippet: choreography,
           referenceAnchorBase64: referenceAnchor?.base64,
           customApiKey: spicyApiKey
@@ -214,21 +264,60 @@ export async function POST(req: NextRequest) {
 
         const status = resolveSpicyHttpStatus(spicyRes.statusCode, spicyRes.error);
         return NextResponse.json({
-          error: `SpicyAPI Video (${activeVideoModel}) error: ${spicyRes.error || 'Unknown error'}`
+          error: `SpicyAPI Video (${spicyRes.modelUsed || activeVideoModel}) error: ${spicyRes.error || 'Unknown error'}`
         }, { status });
       }
 
-      // Native Gemini Omni 1.2 Video Generation
+      // Native Gemini Omni 1.2 Video Generation (supports 1st->Last keyframe interpolation + up to 6 storyboard images)
       const inputParts: any[] = [];
+      const MAX_OMNI_IMAGES = 6;
+      let omniImageCount = 0;
+
       if (base64Data) {
         inputParts.push({
           type: "image",
           mime_type: mimeType || "image/jpeg",
           data: base64Data
         });
+        omniImageCount++;
       }
 
-      if (referenceAnchor?.base64) {
+      const safeExtraFrames = Array.isArray(extraVideoFrames) ? extraVideoFrames : [];
+      const reserveForEndFrame = endFrameBase64 ? 1 : 0;
+      for (const frame of safeExtraFrames) {
+        if (omniImageCount >= MAX_OMNI_IMAGES - reserveForEndFrame) break;
+        const raw = frame?.base64;
+        if (!raw) continue;
+        const fMime = frame.mimeType || (raw.match(/data:([^;]+);base64,/)?.[1]) || "image/jpeg";
+        const fData = raw.includes(",") ? raw.split(",")[1] : raw;
+        if (!fData) continue;
+        inputParts.push({
+          type: "image",
+          mime_type: fMime,
+          data: fData
+        });
+        omniImageCount++;
+      }
+
+      if (endFrameBase64 && omniImageCount < MAX_OMNI_IMAGES) {
+        const endMime =
+          endFrameMimeType ||
+          (endFrameBase64.match(/data:([^;]+);base64,/)?.[1]) ||
+          "image/jpeg";
+        const endData = endFrameBase64.includes(",")
+          ? endFrameBase64.split(",")[1]
+          : endFrameBase64;
+        if (endData) {
+          inputParts.push({
+            type: "image",
+            mime_type: endMime,
+            data: endData
+          });
+          omniImageCount++;
+        }
+      }
+
+      if (referenceAnchor?.base64 && omniImageCount < MAX_OMNI_IMAGES) {
         const refRaw = referenceAnchor.base64;
         const refMime = referenceAnchor.mimeType || (refRaw.match(/data:([^;]+);base64,/)?.[1]) || "image/jpeg";
         const refData = refRaw.includes(",") ? refRaw.split(",")[1] : refRaw;
@@ -237,6 +326,7 @@ export async function POST(req: NextRequest) {
           mime_type: refMime,
           data: refData
         });
+        omniImageCount++;
         const anchorPrefix =
           isBlankSlate && typeof promptInjections?.videoReferenceAnchorPrefix !== 'string'
             ? ''
@@ -246,10 +336,43 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      if (endFrameBase64 && safeExtraFrames.length === 0) {
+        motionPrompt = `Interpolate smoothly from the first image (starting keyframe) to the second image (ending keyframe). ${motionPrompt}`.trim();
+      } else if (endFrameBase64 && safeExtraFrames.length > 0) {
+        motionPrompt = `Begin from the first image, incorporate the middle storyboard reference frames, and conclude cleanly on the final ending keyframe image. ${motionPrompt}`.trim();
+      } else if (safeExtraFrames.length > 0) {
+        motionPrompt = `Use all ${omniImageCount} provided reference images together in the generated video sequence. ${motionPrompt}`.trim();
+      }
+
       inputParts.push({
         type: "text",
         text: motionPrompt
       });
+
+      const responseFormat: Record<string, any> = {
+        type: 'video',
+        aspect_ratio: targetAspect
+      };
+      const rawOmniRes = String(videoResolution || resolution || '').trim().toLowerCase();
+      const mappedOmniRes =
+        ['360p', '720p', '1080p', '4k'].includes(rawOmniRes)
+          ? rawOmniRes
+          : rawOmniRes === '2k'
+            ? '1080p'
+            : rawOmniRes === '1k'
+              ? '720p'
+              : undefined;
+      if (mappedOmniRes) {
+        responseFormat.resolution = mappedOmniRes;
+      }
+      if (videoDuration && String(videoDuration).toLowerCase() !== 'auto') {
+        const sec = parseInt(String(videoDuration).replace(/[^\d]/g, ''), 10);
+        if (!Number.isNaN(sec) && sec >= 3 && sec <= 15) {
+          // Omni 1.2 keyframe interpolation supports 3s-10s
+          const clampedSec = endFrameBase64 ? Math.min(10, sec) : sec;
+          responseFormat.duration = `${clampedSec}s`;
+        }
+      }
 
       const interaction = await genAI.interactions.create({
         model: 'gemini-omni-1.2-flash',
@@ -257,10 +380,7 @@ export async function POST(req: NextRequest) {
         background: false,
         store: false,
         stream: false,
-        response_format: {
-          type: 'video',
-          aspect_ratio: targetAspect
-        }
+        response_format: responseFormat
       }, { timeout: 300000 });
 
       const videoPart = interaction.output_video;
@@ -276,7 +396,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           operationName: interaction.id,
           pending: true,
-          message: "Video rendering in progress with Gemini Omni 1.1.",
+          message: "Video rendering in progress with Gemini Omni 1.2.",
           modelUsed: 'gemini-omni-1.2-flash'
         });
       }
@@ -284,18 +404,34 @@ export async function POST(req: NextRequest) {
       throw new Error("Gemini Omni 1.2 completed without producing video data");
     }
 
-    // Image Mode (SpicyAPI & Gemini Nano Banana 2.1 Suite)
-    // Normalize legacy model names and aliases
+    // Image Mode (SpicyAPI & Gemini Nano Banana 3 / Classic 2.1 / Draft Suite)
+    // Preserve explicit gemini-nano-banana-2.1 while migrating older preview aliases to Nano Banana 3
     let normalizedModel = reqSelectedModel || model;
-    if (normalizedModel === 'gemini-3.1-flash-image' || normalizedModel === 'gemini-3.1-flash-image-preview') {
-      normalizedModel = 'gemini-nano-banana-2.1';
+    if (
+      normalizedModel === 'gemini-3.1-flash-image' ||
+      normalizedModel === 'gemini-3.1-flash-image-preview'
+    ) {
+      normalizedModel = 'gemini-nano-banana-3';
     }
-    const activeStillModel = normalizedModel || (imageModelOption === 'lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1');
-    let selectedModel = activeStillModel.startsWith('gemini') 
-      ? (activeStillModel === 'gemini-3.1-flash-image' ? 'gemini-nano-banana-2.1' : activeStillModel) 
-      : (imageModelOption === 'lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1');
+    const activeStillModel =
+      normalizedModel ||
+      (imageModelOption === 'lite' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-3');
+    const selectedModel = activeStillModel.startsWith('gemini')
+      ? activeStillModel
+      : imageModelOption === 'lite'
+        ? 'gemini-3.1-flash-lite-image'
+        : 'gemini-nano-banana-3';
 
-    const isEditMode = opMode === 'edit';
+    const isSvgPlaceholderPayload =
+      typeof base64Data === 'string' &&
+      (base64Data.startsWith('PHN2Zy') ||
+        base64Data.startsWith('data:image/svg') ||
+        mimeType === 'image/svg+xml');
+    const cleanInputBase64 = isSvgPlaceholderPayload ? '' : base64Data;
+    const isEditMode = opMode === 'edit' && Boolean(cleanInputBase64);
+    const isCreateRequest = opMode === 'create' || !cleanInputBase64;
+    const isNanoProFamily =
+      selectedModel === 'gemini-nano-banana-3' || selectedModel === 'gemini-nano-banana-2.1';
 
     // Construct a clean prompt string
     const cleanPrompt = prompt ? prompt.trim() : "";
@@ -309,16 +445,14 @@ export async function POST(req: NextRequest) {
     const rawRatio = (aspectRatio || '').toString().trim().toLowerCase();
     const isAutoRatio = !rawRatio || rawRatio === 'auto' || rawRatio === 'default' || rawRatio === 'original';
 
-    const ALLOWED_GEMINI_RATIOS = new Set([
-      '1:1', '3:4', '4:3', '9:16', '16:9', '1:4', '1:8', '4:1', '8:1'
-    ]);
+    const ALLOWED_GEMINI_RATIOS = new Set(
+      isNanoProFamily
+        ? ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '1:8', '4:1', '8:1']
+        : ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9']
+    );
 
     const RATIO_MAP: Record<string, string> = {
-      '4:5': '3:4',
-      '21:9': '16:9',
-      '2:1': '16:9',
-      '3:2': '4:3',
-      '2:3': '3:4'
+      '2:1': '16:9'
     };
 
     let targetGeminiRatio: string | undefined = undefined;
@@ -349,11 +483,12 @@ export async function POST(req: NextRequest) {
 
     const isExplicitSpicyModel = isSpicyModel(activeStillModel);
 
-    // 1. Text-to-Image via SpicyAPI (Z-Image Spicy Pro / Qwen 2.1 Turbo / SeedDream 5.5)
-    if (opMode === 'create' && (isSpicyT2IModel(activeStillModel) || isExplicitSpicyModel)) {
+    // 1. Text-to-Image via SpicyAPI (Z-Image Spicy Pro / Qwen 2.1 Turbo / SeedDream 5.5 / GPT 2.6 Sunburst T2I)
+    if (isCreateRequest && (isSpicyT2IModel(activeStillModel) || isExplicitSpicyModel)) {
+      const spicyT2IModel = resolveSpicyT2IModel(activeStillModel);
       const spicyRes = await generateSpicyImage({
         prompt: finalUserPrompt,
-        model: activeStillModel,
+        model: spicyT2IModel,
         size: spicyDim,
         resolution: resolution || '2K',
         quality: spicyQuality || 'high',
@@ -401,14 +536,14 @@ export async function POST(req: NextRequest) {
       }, { status });
     }
 
-    // Assemble up to maxContextImages (up to 14 for Nano Banana 2.1, 10 for others) Character Context Reference Images
-    const maxAllowedCap = selectedModel === 'gemini-nano-banana-2.1' ? 14 : 10;
+    // Assemble up to maxContextImages (up to 14 for Nano Banana 3 / 2.1, 15 for GPT Sunburst, 10 for others)
+    const maxAllowedCap = isNanoProFamily ? 14 : 15;
     const contextCap = Math.max(1, Math.min(Number(maxContextImages) || 10, maxAllowedCap));
     const activeContextImages = Array.isArray(characterContextImages)
       ? characterContextImages.filter((c: any) => c && (c.base64 || c.base64Data) && c.enabled !== false).slice(0, contextCap)
       : [];
 
-    // 2. Image-to-Image / Edit Stills via SpicyAPI (GPT 2.5 Sunburst / Qwen 2.1 Turbo Edit / SeedDream 5.5 Edit)
+    // 2. Image-to-Image / Edit Stills via SpicyAPI (GPT 2.6 Sunburst / Qwen 2.1 Turbo Edit / SeedDream 5.5 Edit)
     if (isEditMode && base64Data && (isSpicyI2IModel(activeStillModel) || isExplicitSpicyModel)) {
       const spicyEditModel = resolveSpicyEditModel(activeStillModel);
       if (!spicyEditModel) {
@@ -447,6 +582,7 @@ export async function POST(req: NextRequest) {
         swapOrderInstruction: spicyOrderInstruction,
         dressUpMode: Boolean(dressUpMode),
         wardrobeOrderInstruction: spicyWardrobeOrderInstruction,
+        maskBase64: typeof maskBase64 === 'string' && maskBase64.length > 0 ? maskBase64 : undefined,
         customApiKey: spicyApiKey
       });
 
@@ -502,8 +638,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 1. Inject /c Subject & Architectural Identity Anchor if provided
-    if (referenceAnchor?.base64) {
+    // 1. Inject /c Subject & Architectural Identity Anchor if provided (skip unrendered SVG placeholders)
+    if (
+      referenceAnchor?.base64 &&
+      !referenceAnchor.base64.startsWith('data:image/svg') &&
+      !referenceAnchor.base64.startsWith('PHN2Zy')
+    ) {
       const refRaw = referenceAnchor.base64;
       const refMime = referenceAnchor.mimeType || (refRaw.match(/data:([^;]+);base64,/)?.[1]) || "image/jpeg";
       const refClean = refRaw.includes(",") ? refRaw.split(",")[1] : refRaw;
@@ -570,9 +710,16 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const hasBinaryMask = Boolean(
+      isEditMode && cleanInputBase64 && typeof maskBase64 === 'string' && maskBase64.trim().length > 0
+    );
+    const cleanMaskBase64 = hasBinaryMask
+      ? (maskBase64.includes(',') ? maskBase64.split(',')[1] : maskBase64)
+      : '';
+
     // 3. Inject target photo if editing an existing photo
-    if (isEditMode && base64Data) {
-      if (activeContextImages.length > 0) {
+    if (isEditMode && cleanInputBase64) {
+      if (activeContextImages.length > 0 && !hasBinaryMask) {
         const targetKey = dressUpMode
           ? 'wardrobeTargetCharacterHeader'
           : swapMode
@@ -585,10 +732,22 @@ export async function POST(req: NextRequest) {
       }
       parts.push({
         inlineData: {
-          data: base64Data,
+          data: cleanInputBase64,
           mimeType: mimeType || "image/jpeg",
-        }
+        },
+        ...(hasBinaryMask
+          ? { imageMetadata: { referenceType: ImageReferenceType.BASE_IMAGE } }
+          : {})
       });
+      if (hasBinaryMask && cleanMaskBase64) {
+        parts.push({
+          inlineData: {
+            data: cleanMaskBase64,
+            mimeType: "image/png"
+          },
+          imageMetadata: { referenceType: ImageReferenceType.MASK }
+        });
+      }
     }
 
     // 4. Inject User Prompt with Dress-Up / Swap / Character Consistency instructions
@@ -609,11 +768,17 @@ export async function POST(req: NextRequest) {
       parts.push({ text: finalUserPrompt });
     }
 
-    // Configure imageConfig & thinkingConfig according to Nano Banana 2.1 specs
+    // Hard binary mask editing requires Nano Banana 3 on the dedicated v1beta client
+    const effectiveGeminiModel = hasBinaryMask ? 'gemini-nano-banana-3' : selectedModel;
+    const useNanoProConfig =
+      effectiveGeminiModel === 'gemini-nano-banana-3' ||
+      effectiveGeminiModel === 'gemini-nano-banana-2.1';
+
+    // Configure imageConfig & thinkingConfig according to Nano Banana 3 / 2.1 specs
     const config: any = {};
     const targetSize = resolution === '4K' ? '4K' : resolution === '2K' ? '2K' : '1K';
 
-    if (selectedModel === 'gemini-nano-banana-2.1') {
+    if (useNanoProConfig) {
       config.imageConfig = { imageSize: targetSize };
       if (targetGeminiRatio) {
         config.imageConfig.aspectRatio = targetGeminiRatio;
@@ -632,14 +797,15 @@ export async function POST(req: NextRequest) {
     }
 
     const generationParams: any = {
-      model: selectedModel,
+      model: effectiveGeminiModel,
       contents: parts,
       config,
     };
 
     let result: any;
     try {
-      result = await genAI.models.generateContent(generationParams);
+      const activeClient = hasBinaryMask ? genAIBeta : genAI;
+      result = await activeClient.models.generateContent(generationParams);
     } catch (geminiError: any) {
       console.error("Gemini Image API Error:", geminiError);
       if (spicyWarning) {
@@ -666,6 +832,7 @@ export async function POST(req: NextRequest) {
 
     const candidateParts = candidate.content?.parts ?? [];
     for (const part of candidateParts) {
+      if ((part as any).thought) continue;
       if (part.inlineData?.data) {
         return NextResponse.json({ 
           base64: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`,
@@ -675,9 +842,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Check if model returned a text explanation
+    // Check if model returned a text explanation (ignoring interim thought parts)
     const textOutputs = candidateParts
-      .filter((p: any) => p.text)
+      .filter((p: any) => !p.thought && p.text)
       .map((p: any) => p.text)
       .join(' ')
       .trim();

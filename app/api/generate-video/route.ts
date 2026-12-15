@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     });
 
     const interaction = await ai.interactions.create({
-      model: 'gemini-omni-1.1-flash',
+      model: 'gemini-omni-1.2-flash',
       input: inputParts.length === 1 && !base64Data ? (prompt || "A high quality architectural video walkthrough") : inputParts,
       background: false,
       store: false,
@@ -49,14 +49,14 @@ export async function POST(req: NextRequest) {
       const mime = videoPart.mime_type || 'video/mp4';
       return NextResponse.json({
         base64: `data:${mime};base64,${videoPart.data}`,
-        modelUsed: 'gemini-omni-1.1-flash'
+        modelUsed: 'gemini-omni-1.2-flash'
       });
     }
 
     return NextResponse.json({ 
       operationName: interaction.id,
       pending: interaction.status === 'in_progress',
-      modelUsed: 'gemini-omni-1.1-flash' 
+      modelUsed: 'gemini-omni-1.2-flash' 
     });
   } catch (error: any) {
     console.error("Generate Video Error:", error);

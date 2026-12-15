@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
       : imageContext;
 
     const chat = genAI.chats.create({
-      model: "gemini-3.8-flash",
+      model: "gemini-4-hydrogen",
       config: { systemInstruction }
     });
 

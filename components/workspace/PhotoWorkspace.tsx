@@ -53,6 +53,7 @@ interface PhotoWorkspaceProps {
   setTier: (t: ProcessingTier) => void;
   concurrencyLimit: number;
   selectedModel: string;
+  setSelectedModel?: (m: string) => void;
   activeModelName: string;
   referenceAnchor: ImageFile | null;
   toggleReferenceAnchor: (img: ImageFile | null) => void;
@@ -103,6 +104,8 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
   tier,
   setTier,
   concurrencyLimit,
+  selectedModel,
+  setSelectedModel,
   activeModelName,
   referenceAnchor,
   toggleReferenceAnchor,
@@ -397,23 +400,58 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
 
           <div className="space-y-1">
             <label className="text-[8.5px] font-black uppercase tracking-widest text-text-muted">
-              Tier
+              Gemini Tier
             </label>
             <div className="grid grid-cols-3 gap-1">
-              {(['flex', 'batch', 'standard'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTier(t)}
-                  className={`py-1.5 rounded-lg border text-[8px] font-bold uppercase cursor-pointer ${
-                    tier === t
-                      ? 'bg-black text-white border-black'
-                      : 'bg-white text-gray-600 border-border hover:border-gray-400'
-                  }`}
-                >
-                  {t === 'standard' ? 'Std' : t === 'flex' ? 'Flex' : 'Batch'}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setTier('standard');
+                  setSelectedModel?.('gemini-nano-banana-3');
+                  if (resolution === '1K') setResolution('2K');
+                }}
+                className={`py-1.5 rounded-lg border text-[8px] font-bold uppercase cursor-pointer ${
+                  selectedModel === 'gemini-nano-banana-3' ||
+                  selectedModel === 'gemini-3.1-flash-image'
+                    ? 'bg-black text-white border-black'
+                    : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                }`}
+                title="Gemini Nano Banana 3 (Newest Standard HQ)"
+              >
+                Nano 3
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTier('standard');
+                  setSelectedModel?.('gemini-nano-banana-2.1');
+                  if (resolution === '1K') setResolution('2K');
+                }}
+                className={`py-1.5 rounded-lg border text-[8px] font-bold uppercase cursor-pointer ${
+                  selectedModel === 'gemini-nano-banana-2.1'
+                    ? 'bg-black text-white border-black'
+                    : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                }`}
+                title="Gemini Nano Banana 2.1 (Classic HQ)"
+              >
+                Nano 2.1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTier('flex');
+                  setSelectedModel?.('gemini-3.1-flash-lite-image');
+                  setResolution('1K');
+                }}
+                className={`py-1.5 rounded-lg border text-[8px] font-bold uppercase cursor-pointer ${
+                  selectedModel === 'gemini-3.1-flash-lite-image'
+                    ? 'bg-black text-white border-black'
+                    : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                }`}
+                title="Gemini Flash Lite Image (1K Draft)"
+              >
+                Draft
+              </button>
             </div>
           </div>
         </div>
@@ -721,8 +759,10 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
                     <div
                       className={`absolute inset-0 flex flex-col items-center justify-center transition-all ${
                         img.status === 'processing'
-                          ? 'bg-black/50 backdrop-blur-xs opacity-100'
-                          : 'bg-black/0 opacity-0 group-hover:opacity-100 group-hover:bg-black/25'
+                          ? 'bg-black/55 backdrop-blur-xs opacity-100'
+                          : img.status === 'error'
+                            ? 'bg-black/80 backdrop-blur-xs opacity-100'
+                            : 'bg-black/0 opacity-0 group-hover:opacity-100 group-hover:bg-black/25'
                       }`}
                     >
                       {img.status === 'processing' ? (
@@ -733,9 +773,20 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
                           </span>
                         </div>
                       ) : img.status === 'error' ? (
-                        <div className="p-3 text-center">
-                          <X size={18} className="text-red-400 mx-auto mb-1" />
-                          <p className="text-[8px] text-white/90 line-clamp-2">{img.error}</p>
+                        <div className="p-3 text-center max-w-[92%] flex flex-col items-center gap-2">
+                          <p className="text-[9px] font-mono text-red-200 line-clamp-3 leading-snug">
+                            {img.error || 'Generation failed'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              processBatch([img.id]);
+                            }}
+                            className="px-2.5 py-1 bg-white hover:bg-amber-400 text-black rounded-lg text-[9px] font-black uppercase tracking-wider cursor-pointer transition-colors"
+                          >
+                            Retry
+                          </button>
                         </div>
                       ) : (
                         <div className="flex items-center gap-2">
@@ -774,6 +825,11 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
                       {img.status === 'queued' && (
                         <span className="bg-black/80 text-amber-300 px-1.5 py-0.5 rounded">
                           Queued
+                        </span>
+                      )}
+                      {img.status === 'error' && (
+                        <span className="bg-red-600 text-white px-1.5 py-0.5 rounded">
+                          Failed
                         </span>
                       )}
                     </div>

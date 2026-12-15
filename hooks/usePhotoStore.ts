@@ -147,6 +147,17 @@ export interface QueueJob {
   contextImagesOverride?: CharacterContextImage[];
   promptInjections?: PromptInjectionsConfig;
   batchSessionId?: string;
+  endFrameBase64?: string;
+  endFrameMimeType?: string;
+  extraVideoFrames?: Array<{ base64: string; mimeType?: string; name?: string }>;
+  videoDuration?: string;
+  videoResolution?: string;
+  videoGenerateAudio?: boolean;
+  videoEnableThinking?: boolean;
+  videoEnablePromptExpansion?: boolean;
+  videoGenerationMode?: 'cost' | 'speed' | 'quality';
+  videoSeed?: number | null;
+  maskBase64?: string;
 }
 
 interface UsePhotoStoreDeps {
@@ -179,6 +190,13 @@ interface UsePhotoStoreDeps {
   veoOption: VeoOption;
   choreography: string;
   setChoreography: (c: string) => void;
+  videoDuration?: string;
+  videoResolution?: string;
+  videoGenerateAudio?: boolean;
+  videoEnableThinking?: boolean;
+  videoEnablePromptExpansion?: boolean;
+  videoGenerationMode?: 'cost' | 'speed' | 'quality';
+  videoSeed?: number | null;
   characterContextEnabled: boolean;
   activeContextImages: CharacterContextImage[];
   characterNotes: string;
@@ -232,6 +250,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     veoOption,
     choreography,
     setChoreography,
+    videoDuration = '5s',
+    videoResolution = '768p',
+    videoGenerateAudio = true,
+    videoEnableThinking = false,
+    videoEnablePromptExpansion = false,
+    videoGenerationMode = 'speed',
+    videoSeed = null,
     characterContextEnabled,
     activeContextImages,
     characterNotes,
@@ -637,9 +662,12 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         try {
           const memoryId = crypto.randomUUID();
           let base64 = currentJob.sourceBase64 || '';
+          const currentImg = imagesRef.current.find((i) => i.id === targetId);
+          const isUnrenderedSvgPlaceholder =
+            Boolean(currentImg?.preview?.startsWith('data:image/svg')) &&
+            !currentImg?.result;
 
-          if (currentJob.type !== 'create' && !base64) {
-            const currentImg = imagesRef.current.find((i) => i.id === targetId);
+          if (currentJob.type !== 'create' && !isUnrenderedSvgPlaceholder && !base64) {
             if (currentJob.sourceType === 'result' && currentImg?.memoryId) {
               const fullItem = await getFullMemoryItem(currentImg.memoryId);
               base64 =
@@ -658,7 +686,10 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
               : [];
 
           const isCreateMode =
-            currentJob.type === 'create' || currentJob.opMode === 'create' || !base64;
+            currentJob.type === 'create' ||
+            currentJob.opMode === 'create' ||
+            isUnrenderedSvgPlaceholder ||
+            !base64;
 
           const activeInjections = currentJob.promptInjections || promptInjections;
           const notesTpl = pickInjection(activeInjections, 'characterNotesWrapper').trim();
@@ -698,7 +729,33 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
             !!currentJob.swapMode,
             activeInjections,
             !!currentJob.dressUpMode,
-            currentJob.thinkingLevel || thinkingLevel || 'medium'
+            currentJob.thinkingLevel || thinkingLevel || 'medium',
+            currentJob.mediaType === 'video'
+              ? {
+                  endFrameBase64: currentJob.endFrameBase64,
+                  endFrameMimeType: currentJob.endFrameMimeType,
+                  extraFrames: currentJob.extraVideoFrames,
+                  duration: currentJob.videoDuration || videoDuration,
+                  videoResolution: currentJob.videoResolution || videoResolution,
+                  generateAudio:
+                    currentJob.videoGenerateAudio !== undefined
+                      ? currentJob.videoGenerateAudio
+                      : videoGenerateAudio,
+                  enableThinking:
+                    currentJob.videoEnableThinking !== undefined
+                      ? currentJob.videoEnableThinking
+                      : videoEnableThinking,
+                  enablePromptExpansion:
+                    currentJob.videoEnablePromptExpansion !== undefined
+                      ? currentJob.videoEnablePromptExpansion
+                      : videoEnablePromptExpansion,
+                  generationMode:
+                    currentJob.videoGenerationMode || videoGenerationMode,
+                  seed:
+                    currentJob.videoSeed !== undefined ? currentJob.videoSeed : videoSeed
+                }
+              : undefined,
+            currentJob.maskBase64
           );
 
           let finalResult = result;
@@ -846,6 +903,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     spicySize,
     spicyQuality,
     thinkingLevel,
+    videoDuration,
+    videoResolution,
+    videoGenerateAudio,
+    videoEnableThinking,
+    videoEnablePromptExpansion,
+    videoGenerationMode,
+    videoSeed,
     model,
     appendToBatchSession
   ]);
@@ -861,27 +925,30 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   );
 
   const buildRefAnchorParam = useCallback((): ReferenceAnchor | null => {
-    return referenceAnchor
-      ? {
-          id: referenceAnchor.id,
-          name: referenceAnchor.title || referenceAnchor.file?.name || 'Anchor',
-          base64: referenceAnchor.result || referenceAnchor.preview || '',
-          preview: referenceAnchor.resultPreview || referenceAnchor.preview
-        }
-      : null;
+    if (!referenceAnchor) return null;
+    const rawB64 = referenceAnchor.result || referenceAnchor.preview || '';
+    if (!rawB64 || rawB64.startsWith('data:image/svg')) return null;
+    return {
+      id: referenceAnchor.id,
+      name: referenceAnchor.title || referenceAnchor.file?.name || 'Anchor',
+      base64: rawB64,
+      preview: referenceAnchor.resultPreview || referenceAnchor.preview
+    };
   }, [referenceAnchor]);
 
   const processBatch = useCallback(
     async (selectedIds?: string[]) => {
-      const targetImages = imagesRef.current.filter((img) =>
-        selectedIds && selectedIds.length > 0
-          ? selectedIds.includes(img.id) &&
-            img.status !== 'processing' &&
-            img.status !== 'queued'
-          : img.status !== 'completed' &&
-            img.status !== 'processing' &&
-            img.status !== 'queued'
-      );
+      const targetImages = imagesRef.current.filter((img) => {
+        if (img.status === 'processing' || img.status === 'queued') return false;
+        if (selectedIds && selectedIds.length > 0) {
+          return selectedIds.includes(img.id);
+        }
+        if (workspaceMode === 'video') {
+          // Allow animating completed still edits into video, while skipping already-rendered videos
+          return !(img.status === 'completed' && img.mediaType === 'video');
+        }
+        return img.status !== 'completed';
+      });
       if (targetImages.length === 0) return;
 
       setImages((prev) =>
@@ -923,36 +990,55 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         tags: [modeTitle, resolution]
       });
 
-      const jobs: QueueJob[] = targetImages.map((img) => ({
-        taskId: crypto.randomUUID(),
-        imageId: img.id,
-        type: isSwapWorkspace ? 'swap' : isDressUpWorkspace ? 'dressup' : 'enhance',
-        prompt: img.reprocessPrompt || basePrompt,
-        systemInstruction,
-        resolution,
-        aspectRatio,
-        tier,
-        opMode: 'edit',
-        mediaType: workspaceMode === 'video' ? 'video' : img.mediaType || mediaType,
-        veoOption,
-        videoModel,
-        choreography,
-        referenceAnchor: refAnchorParam,
-        imageModelOption,
-        domain: studioDomain,
-        selectedModel,
-        spicyApiKey,
-        spicySize,
-        spicyQuality,
-        title: img.title || img.file.name,
-        textOverlay: img.textOverlay,
-        concept: img.concept,
-        swapMode: isSwapWorkspace,
-        dressUpMode: isDressUpWorkspace,
-        contextImagesOverride: isDressUpWorkspace ? activeClothingImages : undefined,
-        maxContextImages,
-        batchSessionId
-      }));
+      const jobs: QueueJob[] = targetImages.map((img) => {
+        const isPlaceholderCard =
+          Boolean(img.preview?.startsWith('data:image/svg')) && !img.result;
+        return {
+          taskId: crypto.randomUUID(),
+          imageId: img.id,
+          type: isPlaceholderCard
+            ? 'create'
+            : isSwapWorkspace
+              ? 'swap'
+              : isDressUpWorkspace
+                ? 'dressup'
+                : 'enhance',
+          prompt: img.reprocessPrompt || img.finalPrompt || basePrompt,
+          systemInstruction,
+          resolution,
+          aspectRatio,
+          tier,
+          opMode: isPlaceholderCard ? 'create' : 'edit',
+          mediaType: workspaceMode === 'video' ? 'video' : img.mediaType || mediaType,
+          veoOption,
+          videoModel,
+          choreography,
+          referenceAnchor: refAnchorParam,
+          imageModelOption,
+          domain: studioDomain,
+          selectedModel,
+          spicyApiKey,
+          spicySize,
+          spicyQuality,
+          title: img.title || img.file.name,
+          textOverlay: img.textOverlay,
+          concept: img.concept,
+          swapMode: isPlaceholderCard ? false : isSwapWorkspace,
+          dressUpMode: isPlaceholderCard ? false : isDressUpWorkspace,
+          contextImagesOverride: isDressUpWorkspace ? activeClothingImages : undefined,
+          maxContextImages,
+          videoDuration: workspaceMode === 'video' ? videoDuration : undefined,
+          videoResolution: workspaceMode === 'video' ? videoResolution : undefined,
+          videoGenerateAudio: workspaceMode === 'video' ? videoGenerateAudio : undefined,
+          videoEnableThinking: workspaceMode === 'video' ? videoEnableThinking : undefined,
+          videoEnablePromptExpansion:
+            workspaceMode === 'video' ? videoEnablePromptExpansion : undefined,
+          videoGenerationMode:
+            workspaceMode === 'video' ? videoGenerationMode : undefined,
+          videoSeed: workspaceMode === 'video' ? videoSeed : undefined,
+          batchSessionId
+        };
+      });
 
       enqueueJobs(jobs);
     },
@@ -969,6 +1055,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       veoOption,
       videoModel,
       choreography,
+      videoDuration,
+      videoResolution,
+      videoGenerateAudio,
+      videoEnableThinking,
+      videoEnablePromptExpansion,
+      videoGenerationMode,
+      videoSeed,
       buildRefAnchorParam,
       imageModelOption,
       studioDomain,
@@ -1418,7 +1511,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         const id = item.id || `prompt-gen-${Date.now()}-${index}`;
         const safeTitle = (item.title || `Prompt ${index + 1}`).replace(/[<>&"]/g, '');
         const safeOverlay = (item.textOverlay || '').replace(/[<>&"]/g, '');
-        const svgData = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#18181b"/><text x="400" y="270" font-family="sans-serif" font-size="26" font-weight="900" fill="#ffffff" text-anchor="middle">${safeTitle}</text><text x="400" y="315" font-family="sans-serif" font-size="15" fill="#a1a1aa" text-anchor="middle">Queued in Task Queue</text>${safeOverlay ? `<text x="400" y="360" font-family="sans-serif" font-size="13" fill="#fbbf24" text-anchor="middle">"${safeOverlay.slice(0, 48)}..."</text>` : ''}</svg>`;
+        const svgData = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="#18181b"/><text x="400" y="270" font-family="sans-serif" font-size="26" font-weight="900" fill="#ffffff" text-anchor="middle">${safeTitle}</text><text x="400" y="315" font-family="sans-serif" font-size="15" fill="#a1a1aa" text-anchor="middle">Text-to-Image Canvas</text>${safeOverlay ? `<text x="400" y="360" font-family="sans-serif" font-size="13" fill="#fbbf24" text-anchor="middle">"${safeOverlay.slice(0, 48)}..."</text>` : ''}</svg>`;
         const blob = new Blob([svgData], { type: 'image/svg+xml' });
         const dummyFile = new File([blob], `${item.title || `prompt_${index + 1}`}.png`, {
           type: 'image/png'
@@ -1544,13 +1637,43 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     [selectedImage]
   );
 
+  const resolveImageBase64ForSource = useCallback(
+    async (img: ImageFile, sourcePref?: 'original' | 'result'): Promise<{ base64: string; mimeType: string }> => {
+      if (sourcePref === 'result' && img.memoryId) {
+        const fullItem = await getFullMemoryItem(img.memoryId);
+        if (fullItem?.editedImage) {
+          return { base64: fullItem.editedImage, mimeType: 'image/jpeg' };
+        }
+      }
+      if (sourcePref === 'result' && img.result) {
+        return { base64: img.result, mimeType: 'image/jpeg' };
+      }
+      if (img.file && img.file.size > 0) {
+        const b64 = await fileToBase64(img.file);
+        return { base64: b64, mimeType: img.file.type || 'image/jpeg' };
+      }
+      const fallbackRaw = img.result || img.preview || '';
+      return { base64: fallbackRaw, mimeType: 'image/jpeg' };
+    },
+    [fileToBase64]
+  );
+
   const reprocessSingle = useCallback(
     async (
       createNewVariation: boolean = false,
       imgId?: string,
       customPrompt?: string,
       sourceOverride?: 'original' | 'result',
-      forceMediaType?: MediaType
+      forceMediaType?: MediaType,
+      videoFramesOverride?: {
+        endFrameImgId?: string | null;
+        extraFrameImgIds?: string[];
+        durationOverride?: string;
+      },
+      editOverride?: {
+        maskBase64?: string;
+        modelOverride?: string;
+      }
     ) => {
       const targetId = imgId || selectedImage?.id;
       if (!targetId) return;
@@ -1623,6 +1746,40 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       const targetMediaType =
         forceMediaType || (workspaceMode === 'video' ? 'video' : targetImg.mediaType || mediaType);
 
+      let endFrameBase64: string | undefined;
+      let endFrameMimeType: string | undefined;
+      let extraVideoFrames: Array<{ base64: string; mimeType?: string; name?: string }> | undefined;
+
+      if (targetMediaType === 'video' && videoFramesOverride) {
+        if (videoFramesOverride.endFrameImgId && videoFramesOverride.endFrameImgId !== targetImg.id) {
+          const endImg = imagesRef.current.find((i) => i.id === videoFramesOverride.endFrameImgId);
+          if (endImg) {
+            const resolvedEnd = await resolveImageBase64ForSource(endImg, effectiveSource);
+            if (resolvedEnd.base64) {
+              endFrameBase64 = resolvedEnd.base64;
+              endFrameMimeType = resolvedEnd.mimeType;
+            }
+          }
+        }
+        if (videoFramesOverride.extraFrameImgIds && videoFramesOverride.extraFrameImgIds.length > 0) {
+          const collected: Array<{ base64: string; mimeType?: string; name?: string }> = [];
+          for (const extraId of videoFramesOverride.extraFrameImgIds) {
+            if (extraId === targetImg.id || extraId === videoFramesOverride.endFrameImgId) continue;
+            const extraImg = imagesRef.current.find((i) => i.id === extraId);
+            if (!extraImg) continue;
+            const resolvedExtra = await resolveImageBase64ForSource(extraImg, effectiveSource);
+            if (resolvedExtra.base64) {
+              collected.push({
+                base64: resolvedExtra.base64,
+                mimeType: resolvedExtra.mimeType,
+                name: extraImg.title || extraImg.file?.name
+              });
+            }
+          }
+          if (collected.length > 0) extraVideoFrames = collected;
+        }
+      }
+
       const job: QueueJob = {
         taskId: crypto.randomUUID(),
         imageId: finalTargetId,
@@ -1640,7 +1797,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         referenceAnchor: refAnchorParam,
         imageModelOption,
         domain: isSwap || isDressUp ? (studioDomain === 'none' ? 'none' : 'portrait') : studioDomain,
-        selectedModel,
+        selectedModel: editOverride?.modelOverride || selectedModel,
         spicyApiKey,
         spicySize,
         spicyQuality,
@@ -1651,7 +1808,22 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         swapMode: isSwap,
         dressUpMode: isDressUp,
         contextImagesOverride: isDressUp ? activeClothingImages : undefined,
-        maxContextImages
+        maxContextImages,
+        endFrameBase64,
+        endFrameMimeType,
+        extraVideoFrames,
+        videoDuration:
+          targetMediaType === 'video'
+            ? videoFramesOverride?.durationOverride || videoDuration
+            : undefined,
+        videoResolution: targetMediaType === 'video' ? videoResolution : undefined,
+        videoGenerateAudio: targetMediaType === 'video' ? videoGenerateAudio : undefined,
+        videoEnableThinking: targetMediaType === 'video' ? videoEnableThinking : undefined,
+        videoEnablePromptExpansion:
+          targetMediaType === 'video' ? videoEnablePromptExpansion : undefined,
+        videoGenerationMode: targetMediaType === 'video' ? videoGenerationMode : undefined,
+        videoSeed: targetMediaType === 'video' ? videoSeed : undefined,
+        maskBase64: editOverride?.maskBase64
       };
 
       enqueueJobs([job]);
@@ -1665,6 +1837,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       refineSource,
       opMode,
       buildRefAnchorParam,
+      resolveImageBase64ForSource,
       mediaType,
       systemInstruction,
       resolution,
@@ -1672,6 +1845,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       tier,
       veoOption,
       videoModel,
+      videoDuration,
+      videoResolution,
+      videoGenerateAudio,
+      videoEnableThinking,
+      videoEnablePromptExpansion,
+      videoGenerationMode,
+      videoSeed,
       choreography,
       imageModelOption,
       studioDomain,
@@ -1735,7 +1915,13 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
       targetChoreography?: string,
       targetAspectRatio?: string,
       targetImgId?: string,
-      sourceOverride?: 'original' | 'result'
+      sourceOverride?: 'original' | 'result',
+      multiFrameConfig?: {
+        endFrameImgId?: string | null;
+        extraFrameImgIds?: string[];
+        animateAll?: boolean;
+        durationOverride?: string;
+      }
     ) => {
       setPrompt(targetPrompt);
       setMediaType('video');
@@ -1752,10 +1938,19 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
         setAspectRatio(targetAspectRatio);
       }
 
+      if (multiFrameConfig?.animateAll) {
+        processBatch();
+        return;
+      }
+
       const explicitId = targetImgId || selectedImage?.id;
       if (imagesRef.current.length > 0) {
         if (explicitId) {
-          reprocessSingle(false, explicitId, targetPrompt, sourceOverride, 'video');
+          reprocessSingle(false, explicitId, targetPrompt, sourceOverride, 'video', {
+            endFrameImgId: multiFrameConfig?.endFrameImgId,
+            extraFrameImgIds: multiFrameConfig?.extraFrameImgIds,
+            durationOverride: multiFrameConfig?.durationOverride
+          });
         } else {
           processBatch();
         }

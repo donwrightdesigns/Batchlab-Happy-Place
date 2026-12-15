@@ -17,7 +17,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Layers
+  Layers,
+  Volume2,
+  Brain,
+  Wand2,
+  Dices
 } from 'lucide-react';
 import {
   VideoModel,
@@ -38,8 +42,20 @@ interface VideoWorkspaceProps {
   setVeoOption: (o: any) => void;
   choreography: string;
   setChoreography: (c: string) => void;
-  videoDuration: '4s' | '6s' | '8s';
-  setVideoDuration: (d: '4s' | '6s' | '8s') => void;
+  videoDuration: string;
+  setVideoDuration: (d: string) => void;
+  videoResolution: string;
+  setVideoResolution: (r: string) => void;
+  videoGenerateAudio: boolean;
+  setVideoGenerateAudio: (v: boolean) => void;
+  videoEnableThinking: boolean;
+  setVideoEnableThinking: (v: boolean) => void;
+  videoEnablePromptExpansion: boolean;
+  setVideoEnablePromptExpansion: (v: boolean) => void;
+  videoGenerationMode: 'cost' | 'speed' | 'quality';
+  setVideoGenerationMode: (m: 'cost' | 'speed' | 'quality') => void;
+  videoSeed: number | null;
+  setVideoSeed: (s: number | null) => void;
   aspectRatio: string;
   setAspectRatio: (ar: any) => void;
   prompt: string;
@@ -55,7 +71,13 @@ interface VideoWorkspaceProps {
     targetChoreography?: string,
     targetAspectRatio?: string,
     targetImgId?: string,
-    sourceOverride?: 'original' | 'result'
+    sourceOverride?: 'original' | 'result',
+    multiFrameConfig?: {
+      endFrameImgId?: string | null;
+      extraFrameImgIds?: string[];
+      animateAll?: boolean;
+      durationOverride?: string;
+    }
   ) => void;
   processBatch: (ids?: string[]) => Promise<void>;
   openImageDetail: (img: ImageFile) => void;
@@ -76,6 +98,18 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
   setChoreography,
   videoDuration,
   setVideoDuration,
+  videoResolution,
+  setVideoResolution,
+  videoGenerateAudio,
+  setVideoGenerateAudio,
+  videoEnableThinking,
+  setVideoEnableThinking,
+  videoEnablePromptExpansion,
+  setVideoEnablePromptExpansion,
+  videoGenerationMode,
+  setVideoGenerationMode,
+  videoSeed,
+  setVideoSeed,
   aspectRatio,
   setAspectRatio,
   prompt,
@@ -93,14 +127,44 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
   onOpenBlueprints
 }) => {
   const [activePlateId, setActivePlateId] = useState<string | null>(null);
+  const [endFrameId, setEndFrameId] = useState<string | null>(null);
+  const [extraFrameIds, setExtraFrameIds] = useState<string[]>([]);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState(false);
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = useState(false);
   const framePickerRef = useRef<HTMLInputElement>(null);
 
   const selectedPlate =
     images.find((i) => i.id === activePlateId) || images[0] || null;
+  const effectiveEndFrame =
+    endFrameId && endFrameId !== selectedPlate?.id
+      ? images.find((i) => i.id === endFrameId) || null
+      : null;
 
-  const videoSpec = getModelCapabilities(videoModel);
+  const baseVideoSpec = getModelCapabilities(videoModel);
+  const maxTotalFrames = baseVideoSpec.maxContextImages ?? 6;
+  const maxExtraFrames = Math.max(1, maxTotalFrames - 1 - (effectiveEndFrame ? 1 : 0));
+
+  const effectiveExtraFrames = extraFrameIds
+    .map((id) => images.find((i) => i.id === id))
+    .filter(
+      (img): img is ImageFile =>
+        Boolean(img) && img!.id !== selectedPlate?.id && img!.id !== effectiveEndFrame?.id
+    )
+    .slice(0, maxExtraFrames);
+
+  const unrenderedCount = images.filter(
+    (img) =>
+      img.status !== 'processing' &&
+      img.status !== 'queued' &&
+      !(img.status === 'completed' && img.mediaType === 'video')
+  ).length;
+
+  const hasMultiRefSelected = Boolean(effectiveEndFrame || effectiveExtraFrames.length > 0);
+  const activeCapKey =
+    videoModel === 'seed' && hasMultiRefSelected
+      ? 'bytedance/seedance-2.5/reference-to-video'
+      : videoModel;
+  const videoSpec = getModelCapabilities(activeCapKey);
   const supportedRatios =
     videoSpec.supportedAspectRatios && videoSpec.supportedAspectRatios.length > 0
       ? videoSpec.supportedAspectRatios
@@ -109,11 +173,34 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
     ? aspectRatio
     : videoSpec.defaultAspectRatio || '16:9';
 
-  const supportedDurations = (videoSpec.supportedDurations as Array<'4s' | '6s' | '8s'>) || [
-    '4s',
-    '6s',
-    '8s'
-  ];
+  const supportedResolutions =
+    videoSpec.supportedResolutions && videoSpec.supportedResolutions.length > 0
+      ? videoSpec.supportedResolutions
+      : ['720p'];
+  const effectiveResolution = supportedResolutions.includes(videoResolution.toLowerCase())
+    ? videoResolution.toLowerCase()
+    : videoSpec.defaultResolution || supportedResolutions[0];
+
+  const minDurSec = videoSpec.minDurationSec ?? 2;
+  const maxDurSec =
+    videoModel === 'omni' && effectiveEndFrame
+      ? videoSpec.interpolationMaxDurationSec ?? 10
+      : videoSpec.maxDurationSec ?? 30;
+  const isAutoDuration = Boolean(videoSpec.supportsAutoDuration && videoDuration === 'auto');
+  const parsedDurationSec = parseInt(String(videoDuration || '').replace(/[^\d]/g, ''), 10);
+  const effectiveDurationSec = Number.isNaN(parsedDurationSec)
+    ? parseInt((videoSpec.defaultDuration || `${minDurSec}s`).replace(/[^\d]/g, ''), 10) || minDurSec
+    : Math.max(minDurSec, Math.min(maxDurSec, parsedDurationSec));
+  const effectiveDurationLabel = isAutoDuration ? 'Auto' : `${effectiveDurationSec}s`;
+
+  const modelOptions = videoSpec.supportedOptions || {};
+  const hasAnyModelOptions = Boolean(
+    modelOptions.generationMode ||
+      modelOptions.audio ||
+      modelOptions.thinking ||
+      modelOptions.promptExpansion ||
+      modelOptions.seed
+  );
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -123,6 +210,38 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
   const engineMeta =
     VIDEO_MODELS[videoModel as keyof typeof VIDEO_MODELS] || VIDEO_MODELS.pvid;
 
+  const totalAssignedFrames =
+    (selectedPlate ? 1 : 0) +
+    (effectiveEndFrame ? 1 : 0) +
+    effectiveExtraFrames.length;
+
+  const toggleEndFrame = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (selectedPlate?.id === id) return;
+    setExtraFrameIds((prev) => prev.filter((x) => x !== id));
+    setEndFrameId((prev) => (prev === id ? null : id));
+  };
+
+  const toggleExtraFrame = (id: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (selectedPlate?.id === id) return;
+    if (effectiveEndFrame?.id === id) setEndFrameId(null);
+    setExtraFrameIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      const cap = Math.max(1, maxTotalFrames - 1 - (effectiveEndFrame ? 1 : 0));
+      return [...prev, id].slice(0, cap);
+    });
+  };
+
+  const linkAllFramesUpToCap = () => {
+    if (!selectedPlate) return;
+    const candidates = images
+      .filter((img) => img.id !== selectedPlate.id && img.id !== effectiveEndFrame?.id)
+      .slice(0, maxExtraFrames)
+      .map((img) => img.id);
+    setExtraFrameIds(candidates);
+  };
+
   const runAnimate = () => {
     if (selectedPlate) {
       pullTriggerMotion(
@@ -131,12 +250,38 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
         choreography,
         effectiveRatio,
         selectedPlate.id,
-        refineSource
+        refineSource,
+        {
+          endFrameImgId: effectiveEndFrame?.id || null,
+          extraFrameImgIds: effectiveExtraFrames.map((f) => f.id)
+        }
       );
     } else {
       processBatch();
     }
   };
+
+  const runAnimateAll = () => {
+    pullTriggerMotion(
+      prompt,
+      videoModel,
+      choreography,
+      effectiveRatio,
+      undefined,
+      refineSource,
+      { animateAll: true }
+    );
+  };
+
+  const primaryAnimateLabel = effectiveEndFrame
+    ? effectiveExtraFrames.length > 0
+      ? `Interpolate ${totalAssignedFrames} Frames`
+      : 'Interpolate Start → End'
+    : effectiveExtraFrames.length > 0
+      ? `Animate ${totalAssignedFrames} Frames`
+      : selectedPlate
+        ? 'Animate Active Image'
+        : 'Animate Batch';
 
   const renderVideoControls = (inModal: boolean) => (
     <div className="flex flex-col gap-3.5">
@@ -159,12 +304,12 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
         </div>
 
         <p className="text-[10px] font-mono tabular-nums text-gray-400">
-          {engineMeta.name} · {effectiveRatio} · {videoDuration}
+          {engineMeta.name} · {effectiveRatio} · {effectiveDurationLabel} · {effectiveResolution.toUpperCase()}
         </p>
 
         <div className="grid grid-cols-5 gap-1 pt-1">
           {([
-            { id: 'pvid', label: 'P-VID' },
+            { id: 'pvid', label: 'P-VID 2' },
             { id: 'omni', label: 'OMNI' },
             { id: 'h3', label: 'H3' },
             { id: 'seed', label: 'SEED' },
@@ -189,8 +334,8 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Source Frame Selector: Original vs Result */}
-      <section className="p-3 bg-gray-50 rounded-xl border border-border space-y-2">
+      {/* Source Buffer, Aspect Ratio, Resolution & Duration */}
+      <section className="p-3 bg-gray-50 rounded-xl border border-border space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-[9.5px] font-black uppercase tracking-wider text-gray-600">
             Source Frame Buffer
@@ -221,52 +366,267 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div className="space-y-1">
+        {/* Aspect Ratio */}
+        <div className="space-y-1">
+          <label className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">
+            Aspect Ratio
+          </label>
+          <div className="flex flex-wrap gap-1">
+            {supportedRatios.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setAspectRatio(r)}
+                className={`flex-1 min-w-[44px] py-1 px-1.5 rounded border text-[8.5px] font-mono font-bold cursor-pointer ${
+                  effectiveRatio === r
+                    ? 'bg-purple-600 text-white border-purple-600'
+                    : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Output Resolution */}
+        <div className="space-y-1">
+          <label className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">
+            Resolution
+          </label>
+          <div className="flex flex-wrap gap-1">
+            {supportedResolutions.map((resOpt) => (
+              <button
+                key={resOpt}
+                type="button"
+                onClick={() => setVideoResolution(resOpt)}
+                className={`flex-1 min-w-[46px] py-1 px-1.5 rounded border text-[8.5px] font-mono font-bold uppercase cursor-pointer ${
+                  effectiveResolution === resOpt
+                    ? 'bg-purple-600 text-white border-purple-600'
+                    : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                }`}
+              >
+                {resOpt === '2k' || resOpt === '4k' ? resOpt.toUpperCase() : resOpt}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Duration Slider + Optional Auto Toggle */}
+        <div className="space-y-1.5 pt-0.5 border-t border-border/70">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">
-              Aspect Ratio
+              Duration ({minDurSec}–{maxDurSec}s)
             </label>
-            <div className="flex flex-wrap gap-1">
-              {supportedRatios.map((r) => (
+            <div className="flex items-center gap-1">
+              {videoSpec.supportsAutoDuration && (
                 <button
-                  key={r}
                   type="button"
-                  onClick={() => setAspectRatio(r)}
-                  className={`flex-1 py-1 px-1.5 rounded border text-[8.5px] font-mono font-bold cursor-pointer ${
-                    effectiveRatio === r
+                  onClick={() =>
+                    setVideoDuration(isAutoDuration ? `${effectiveDurationSec}s` : 'auto')
+                  }
+                  className={`px-2 py-0.5 rounded border text-[8.5px] font-mono font-bold uppercase cursor-pointer ${
+                    isAutoDuration
                       ? 'bg-purple-600 text-white border-purple-600'
-                      : 'bg-white text-gray-600 border-border'
+                      : 'bg-white text-gray-600 border-border hover:border-gray-400'
                   }`}
                 >
-                  {r}
+                  Auto
                 </button>
-              ))}
+              )}
+              <span className="px-2 py-0.5 rounded bg-white border border-border text-[9px] font-mono font-bold text-black tabular-nums min-w-[40px] text-center">
+                {effectiveDurationLabel}
+              </span>
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[8.5px] font-black uppercase tracking-wider text-gray-500">
-              Duration
-            </label>
-            <div className="flex gap-1">
-              {supportedDurations.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setVideoDuration(d)}
-                  className={`flex-1 py-1 rounded border text-[8.5px] font-mono font-bold uppercase cursor-pointer ${
-                    videoDuration === d
-                      ? 'bg-purple-600 text-white border-purple-600'
-                      : 'bg-white text-gray-600 border-border'
-                  }`}
-                >
-                  {d}
-                </button>
-              ))}
-            </div>
+          <input
+            type="range"
+            min={minDurSec}
+            max={maxDurSec}
+            step={1}
+            value={effectiveDurationSec}
+            onChange={(e) => setVideoDuration(`${parseInt(e.target.value, 10)}s`)}
+            className="w-full accent-purple-600 cursor-pointer"
+          />
+
+          <div className="flex justify-between text-[8px] font-mono text-gray-400 tabular-nums">
+            <span>{minDurSec}s</span>
+            <span>{Math.round((minDurSec + maxDurSec) / 2)}s</span>
+            <span>{maxDurSec}s</span>
           </div>
+
+          {videoModel === 'omni' && effectiveEndFrame && (
+            <p className="text-[8px] font-mono text-purple-700 leading-tight">
+              Omni 1.2 caps 2-frame Start → End interpolation at 10s (supports up to 15s for single-frame or storyboard).
+            </p>
+          )}
         </div>
       </section>
+
+      {/* Model-Specific Options (Generation Mode / Audio / Thinking / Prompt Expansion / Seed) */}
+      {hasAnyModelOptions && (
+        <section className="p-3 bg-gray-50 rounded-xl border border-border space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[9.5px] font-black uppercase tracking-wider text-gray-600">
+              {engineMeta.badge} Options
+            </span>
+          </div>
+
+          {modelOptions.generationMode && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold text-gray-700">Generation Mode</span>
+                <span className="text-[8px] font-mono text-gray-400 uppercase">
+                  {videoGenerationMode === 'cost'
+                    ? 'Lowest Cost'
+                    : videoGenerationMode === 'quality'
+                      ? 'Max Fidelity'
+                      : 'Balanced Fast'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {([
+                  { id: 'cost', label: 'Cost', sub: 'Budget' },
+                  { id: 'speed', label: 'Speed', sub: 'Fast' },
+                  { id: 'quality', label: 'Quality', sub: 'Pro' }
+                ] as const).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setVideoGenerationMode(m.id)}
+                    className={`py-1.5 px-1 rounded-lg border text-center transition-all cursor-pointer ${
+                      videoGenerationMode === m.id
+                        ? 'bg-purple-600 text-white border-purple-600'
+                        : 'bg-white text-gray-600 border-border hover:border-gray-400'
+                    }`}
+                  >
+                    <div className="text-[8.5px] font-black uppercase">{m.label}</div>
+                    <div
+                      className={`text-[7.5px] font-mono ${
+                        videoGenerationMode === m.id ? 'text-purple-100' : 'text-gray-400'
+                      }`}
+                    >
+                      {m.sub}
+                    </div>
+                  </button>
+                ))}
+              </div>
+              {videoGenerationMode === 'quality' && hasMultiRefSelected && (
+                <p className="text-[8px] font-mono text-purple-700 leading-tight">
+                  Multi-reference P-Video runs in Speed mode automatically when Quality is selected.
+                </p>
+              )}
+            </div>
+          )}
+
+          {modelOptions.audio && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-gray-700 flex items-center gap-1.5">
+                <Volume2 size={12} className="text-purple-600" />
+                <span>Generate Audio</span>
+              </span>
+              <button
+                type="button"
+                aria-pressed={videoGenerateAudio}
+                onClick={() => setVideoGenerateAudio(!videoGenerateAudio)}
+                className={`px-2.5 py-1 rounded-lg text-[8.5px] font-mono font-bold uppercase cursor-pointer transition-all ${
+                  videoGenerateAudio
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-white text-gray-500 border border-border'
+                }`}
+              >
+                {videoGenerateAudio ? 'On' : 'Off'}
+              </button>
+            </div>
+          )}
+
+          {modelOptions.thinking && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-gray-700 flex items-center gap-1.5">
+                <Brain size={12} className="text-purple-600" />
+                <span>Deep Thinking</span>
+              </span>
+              <button
+                type="button"
+                aria-pressed={videoEnableThinking}
+                onClick={() => setVideoEnableThinking(!videoEnableThinking)}
+                className={`px-2.5 py-1 rounded-lg text-[8.5px] font-mono font-bold uppercase cursor-pointer transition-all ${
+                  videoEnableThinking
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-white text-gray-500 border border-border'
+                }`}
+              >
+                {videoEnableThinking ? 'On' : 'Off'}
+              </button>
+            </div>
+          )}
+
+          {modelOptions.promptExpansion && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold text-gray-700 flex items-center gap-1.5">
+                <Wand2 size={12} className="text-purple-600" />
+                <span>Prompt Expansion</span>
+              </span>
+              <button
+                type="button"
+                aria-pressed={videoEnablePromptExpansion}
+                onClick={() => setVideoEnablePromptExpansion(!videoEnablePromptExpansion)}
+                className={`px-2.5 py-1 rounded-lg text-[8.5px] font-mono font-bold uppercase cursor-pointer transition-all ${
+                  videoEnablePromptExpansion
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-white text-gray-500 border border-border'
+                }`}
+              >
+                {videoEnablePromptExpansion ? 'On' : 'Off'}
+              </button>
+            </div>
+          )}
+
+          {modelOptions.seed && (
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+              <span className="text-[10px] font-semibold text-gray-700">Seed</span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={0}
+                  max={2147483647}
+                  value={videoSeed === null ? '' : videoSeed}
+                  placeholder="Auto"
+                  onChange={(e) => {
+                    const val = e.target.value.trim();
+                    if (!val) {
+                      setVideoSeed(null);
+                    } else {
+                      const num = parseInt(val, 10);
+                      if (!Number.isNaN(num) && num >= 0) setVideoSeed(num);
+                    }
+                  }}
+                  className="w-24 bg-white border border-border rounded-lg px-2 py-1 text-[9.5px] font-mono text-right outline-none focus:border-purple-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setVideoSeed(Math.floor(Math.random() * 999999999))}
+                  className="p-1.5 bg-white hover:bg-gray-100 border border-border rounded-lg text-gray-600 hover:text-black cursor-pointer"
+                  title="Randomize seed"
+                >
+                  <Dices size={12} />
+                </button>
+                {videoSeed !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setVideoSeed(null)}
+                    className="p-1.5 bg-white hover:bg-gray-100 border border-border rounded-lg text-gray-500 hover:text-black cursor-pointer"
+                    title="Reset seed to Auto"
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Camera Flight Choreographies */}
       <section className="space-y-1.5">
@@ -365,7 +725,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
       </section>
 
       {/* Animate CTA */}
-      <div className={inModal ? 'pt-1' : 'mt-auto pt-2'}>
+      <div className={inModal ? 'pt-1 space-y-2' : 'mt-auto pt-2 space-y-2'}>
         <button
           type="button"
           onClick={() => {
@@ -373,7 +733,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
             if (inModal) setIsSetupModalOpen(false);
           }}
           disabled={isProcessing || (!selectedPlate && images.length === 0)}
-          className="w-full bg-purple-600 hover:bg-purple-500 disabled:bg-gray-200 disabled:text-gray-400 text-white font-black uppercase tracking-[0.15em] text-xs py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full bg-purple-600 hover:bg-purple-500 disabled:bg-gray-200 disabled:text-gray-400 text-white font-black uppercase tracking-[0.12em] text-xs py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           {isProcessing ? (
             <>
@@ -383,10 +743,25 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
           ) : (
             <>
               <Zap size={15} />
-              <span>{selectedPlate ? 'Animate Active Image' : 'Animate Batch'}</span>
+              <span>{primaryAnimateLabel}</span>
             </>
           )}
         </button>
+
+        {unrenderedCount > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              runAnimateAll();
+              if (inModal) setIsSetupModalOpen(false);
+            }}
+            disabled={isProcessing}
+            className="w-full bg-neutral-900 hover:bg-black disabled:bg-gray-100 disabled:text-gray-400 text-white font-bold uppercase tracking-wider text-[10px] py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Layers size={13} />
+            <span>Batch Animate All ({unrenderedCount}) Separately</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -508,8 +883,8 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
 
             {/* Active Stage Preview */}
             {selectedPlate && (
-              <div className="bg-black rounded-2xl border border-neutral-800 overflow-hidden flex flex-col md:flex-row max-h-[380px]">
-                <div className="flex-1 flex items-center justify-center bg-black p-3 sm:p-4 min-h-[200px]">
+              <div className="bg-black rounded-2xl border border-neutral-800 overflow-hidden flex flex-col md:flex-row">
+                <div className="flex-1 flex flex-col items-center justify-center bg-black p-3 sm:p-4 min-h-[200px] gap-3">
                   {selectedPlate.mediaType === 'video' && selectedPlate.resultPreview ? (
                     <video
                       src={selectedPlate.resultPreview}
@@ -517,7 +892,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                       autoPlay
                       loop
                       playsInline
-                      className="max-h-[320px] max-w-full rounded-xl"
+                      className="max-h-[300px] max-w-full rounded-xl"
                     />
                   ) : (
                     <img
@@ -527,15 +902,88 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                           : selectedPlate.preview
                       }
                       alt={selectedPlate.file.name}
-                      className="max-h-[320px] max-w-full object-contain rounded-xl"
+                      className="max-h-[280px] max-w-full object-contain rounded-xl"
                     />
+                  )}
+
+                  {/* Multi-Frame Keyframe & Storyboard Strip */}
+                  {(effectiveEndFrame || effectiveExtraFrames.length > 0) && (
+                    <div className="w-full flex items-center gap-2 flex-wrap justify-center px-2 py-2 bg-white/5 border border-white/10 rounded-xl">
+                      <div className="flex items-center gap-1.5 bg-purple-600/25 border border-purple-500/50 rounded-lg p-1 pr-2">
+                        <img
+                          src={
+                            refineSource === 'result' && selectedPlate.resultPreview
+                              ? selectedPlate.resultPreview
+                              : selectedPlate.preview
+                          }
+                          alt="Start frame"
+                          className="w-8 h-8 rounded object-cover"
+                        />
+                        <span className="text-[9px] font-mono font-bold text-purple-200 uppercase">
+                          1 · Start
+                        </span>
+                      </div>
+
+                      {effectiveExtraFrames.map((extra, idx) => (
+                        <div
+                          key={extra.id}
+                          className="flex items-center gap-1.5 bg-amber-500/20 border border-amber-400/50 rounded-lg p-1 pr-1.5"
+                        >
+                          <img
+                            src={
+                              refineSource === 'result' && extra.resultPreview
+                                ? extra.resultPreview
+                                : extra.preview
+                            }
+                            alt="Ref frame"
+                            className="w-8 h-8 rounded object-cover"
+                          />
+                          <span className="text-[9px] font-mono font-bold text-amber-200 uppercase">
+                            Ref {idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleExtraFrame(extra.id)}
+                            className="p-0.5 text-amber-200/70 hover:text-white cursor-pointer"
+                            title="Remove reference frame"
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      ))}
+
+                      {effectiveEndFrame && (
+                        <div className="flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-400/50 rounded-lg p-1 pr-1.5">
+                          <img
+                            src={
+                              refineSource === 'result' && effectiveEndFrame.resultPreview
+                                ? effectiveEndFrame.resultPreview
+                                : effectiveEndFrame.preview
+                            }
+                            alt="End frame"
+                            className="w-8 h-8 rounded object-cover"
+                          />
+                          <span className="text-[9px] font-mono font-bold text-emerald-200 uppercase">
+                            Last · End
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEndFrameId(null)}
+                            className="p-0.5 text-emerald-200/70 hover:text-white cursor-pointer"
+                            title="Clear end frame"
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 <div className="w-full md:w-72 p-4 sm:p-5 border-t md:border-t-0 md:border-l border-white/10 text-white flex flex-col justify-between gap-3">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <span className="text-[9px] font-mono uppercase text-purple-400 font-bold">
-                      Staged Image · {refineSource.toUpperCase()}
+                      Staged Video · {totalAssignedFrames} {totalAssignedFrames === 1 ? 'Frame' : 'Frames'} ({refineSource.toUpperCase()})
                     </span>
                     <h3 className="text-sm font-bold truncate">
                       {selectedPlate.title || selectedPlate.file.name}
@@ -543,6 +991,16 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                     <p className="text-[10px] font-mono text-gray-400">
                       Status: {selectedPlate.status.toUpperCase()}
                     </p>
+                    {selectedPlate.status === 'error' && selectedPlate.error && (
+                      <p className="text-[10px] font-mono text-red-300 bg-red-950/60 border border-red-500/30 rounded-lg p-2">
+                        {selectedPlate.error}
+                      </p>
+                    )}
+                    {images.length > 1 && !effectiveEndFrame && effectiveExtraFrames.length === 0 && (
+                      <p className="text-[10px] text-gray-400 leading-snug pt-1">
+                        Tip: Click <span className="text-emerald-300 font-bold">End</span> or <span className="text-amber-300 font-bold">+Ref</span> on any frame below to interpolate 1st→Last or combine up to {maxTotalFrames} frames with {engineMeta.name}.
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -569,32 +1027,76 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
 
             {/* Frames & Video Queue Grid */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-mono tabular-nums text-[10px] font-bold uppercase text-gray-600">
-                  Source Frames &amp; Videos · {images.length} Items
+                  Source Frames &amp; Videos · {images.length} Items · {engineMeta.badge} Cap: {maxTotalFrames} Frames
+                  {(effectiveEndFrame || effectiveExtraFrames.length > 0) && (
+                    <span className="ml-2 text-purple-700">
+                      · {totalAssignedFrames}/{maxTotalFrames} Linked
+                    </span>
+                  )}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setImages([])}
-                  disabled={isProcessing}
-                  className="text-[9px] font-bold uppercase text-gray-400 hover:text-red-500 cursor-pointer"
-                >
-                  Clear Queue
-                </button>
+                <div className="flex items-center gap-3">
+                  {images.length > 1 && effectiveExtraFrames.length < Math.min(images.length - 1, maxExtraFrames) && (
+                    <button
+                      type="button"
+                      onClick={linkAllFramesUpToCap}
+                      className="text-[9px] font-bold uppercase text-amber-600 hover:text-black cursor-pointer"
+                    >
+                      Link Storyboard (Up to {maxTotalFrames})
+                    </button>
+                  )}
+                  {(effectiveEndFrame || effectiveExtraFrames.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEndFrameId(null);
+                        setExtraFrameIds([]);
+                      }}
+                      className="text-[9px] font-bold uppercase text-purple-600 hover:text-black cursor-pointer"
+                    >
+                      Clear Linked Frames
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImages([]);
+                      setEndFrameId(null);
+                      setExtraFrameIds([]);
+                    }}
+                    disabled={isProcessing}
+                    className="text-[9px] font-bold uppercase text-gray-400 hover:text-red-500 cursor-pointer"
+                  >
+                    Clear Queue
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
                 {images.map((img) => {
-                  const isActive = selectedPlate?.id === img.id;
+                  const isStart = selectedPlate?.id === img.id;
+                  const isEnd = effectiveEndFrame?.id === img.id;
+                  const extraIndex = effectiveExtraFrames.findIndex((f) => f.id === img.id);
+                  const isExtra = extraIndex >= 0;
+
                   return (
                     <motion.div
                       key={img.id}
                       layout
-                      onClick={() => setActivePlateId(img.id)}
+                      onClick={() => {
+                        setActivePlateId(img.id);
+                        if (endFrameId === img.id) setEndFrameId(null);
+                        setExtraFrameIds((prev) => prev.filter((x) => x !== img.id));
+                      }}
                       className={`group relative aspect-video bg-white rounded-xl overflow-hidden border transition-all cursor-pointer ${
-                        isActive
+                        isStart
                           ? 'ring-2 ring-purple-600 border-purple-600'
-                          : 'border-border hover:border-gray-400'
+                          : isEnd
+                            ? 'ring-2 ring-emerald-500 border-emerald-500'
+                            : isExtra
+                              ? 'ring-2 ring-amber-400 border-amber-400'
+                              : 'border-border hover:border-gray-400'
                       }`}
                     >
                       {img.mediaType === 'video' && img.resultPreview ? (
@@ -618,9 +1120,82 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                         </div>
                       )}
 
-                      {img.status === 'completed' && img.mediaType === 'video' && (
-                        <div className="absolute top-2 left-2 bg-black/80 text-purple-300 px-1.5 py-0.5 rounded font-mono text-[8px] font-bold uppercase flex items-center gap-1">
-                          <CheckCircle2 size={9} /> Video
+                      {img.status === 'error' && (
+                        <div className="absolute inset-0 bg-black/80 p-2 flex flex-col items-center justify-center text-center gap-1.5 z-10">
+                          <p className="text-[8.5px] font-mono text-red-200 line-clamp-2 leading-tight">
+                            {img.error || 'Video failed'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              pullTriggerMotion(
+                                prompt,
+                                videoModel,
+                                choreography,
+                                effectiveRatio,
+                                img.id,
+                                refineSource
+                              );
+                            }}
+                            className="px-2 py-0.5 bg-white hover:bg-purple-500 hover:text-white text-black rounded text-[8px] font-black uppercase cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Top-left role & status badge */}
+                      <div className="absolute top-1.5 left-1.5 flex items-center gap-1 z-10 pointer-events-none font-mono text-[8px] font-black uppercase">
+                        {isStart && (
+                          <span className="bg-purple-600 text-white px-1.5 py-0.5 rounded shadow">
+                            Start
+                          </span>
+                        )}
+                        {isEnd && (
+                          <span className="bg-emerald-600 text-white px-1.5 py-0.5 rounded shadow">
+                            End
+                          </span>
+                        )}
+                        {isExtra && (
+                          <span className="bg-amber-400 text-black px-1.5 py-0.5 rounded shadow">
+                            Ref {extraIndex + 1}
+                          </span>
+                        )}
+                        {img.status === 'completed' && img.mediaType === 'video' && (
+                          <span className="bg-black/80 text-purple-300 px-1.5 py-0.5 rounded flex items-center gap-1">
+                            <CheckCircle2 size={8} /> Video
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Multi-frame quick assignment buttons on non-Start frames */}
+                      {!isStart && img.status !== 'processing' && img.status !== 'error' && (
+                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 z-10 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <button
+                            type="button"
+                            onClick={(e) => toggleEndFrame(img.id, e)}
+                            className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-black uppercase cursor-pointer shadow ${
+                              isEnd
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-black/75 text-emerald-300 hover:bg-emerald-500 hover:text-white'
+                            }`}
+                            title="Set as End / Last Frame (1st→Last)"
+                          >
+                            {isEnd ? '✓ End' : 'End'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => toggleExtraFrame(img.id, e)}
+                            className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-black uppercase cursor-pointer shadow ${
+                              isExtra
+                                ? 'bg-amber-400 text-black'
+                                : 'bg-black/75 text-amber-300 hover:bg-amber-400 hover:text-black'
+                            }`}
+                            title={`Add as extra storyboard reference frame (up to ${maxTotalFrames} total with ${engineMeta.name})`}
+                          >
+                            {isExtra ? `✓ Ref` : '+Ref'}
+                          </button>
                         </div>
                       )}
 
@@ -630,7 +1205,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                           e.stopPropagation();
                           removeImage(img.id);
                         }}
-                        className="absolute top-2 right-2 p-1 bg-black/60 text-white rounded sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-600 cursor-pointer"
+                        className="absolute top-1.5 right-1.5 p-1 bg-black/60 text-white rounded sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-600 cursor-pointer z-20"
                       >
                         <X size={10} />
                       </button>
@@ -685,7 +1260,15 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
           ) : (
             <Zap size={14} />
           )}
-          <span>{isProcessing ? 'Rendering...' : 'Animate'}</span>
+          <span>
+            {isProcessing
+              ? 'Rendering...'
+              : effectiveEndFrame
+                ? `Start → End (${totalAssignedFrames})`
+                : effectiveExtraFrames.length > 0
+                  ? `Animate (${totalAssignedFrames})`
+                  : 'Animate'}
+          </span>
         </button>
       </div>
 
@@ -694,7 +1277,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
         isOpen={isSetupModalOpen}
         onClose={() => setIsSetupModalOpen(false)}
         title="Video Motion Studio"
-        subtitle={`${engineMeta.name} · ${effectiveRatio} · ${videoDuration}`}
+        subtitle={`${engineMeta.name} · ${effectiveRatio} · ${effectiveDurationLabel} · ${effectiveResolution.toUpperCase()}`}
         icon={<Film size={15} className="text-purple-600" />}
       >
         {renderVideoControls(true)}

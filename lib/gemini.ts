@@ -13,20 +13,21 @@ export const ai = apiKey ? new GoogleGenAI({
 }) : null;
 
 export const MODELS = {
-  // Image Models (Gemini Nano Banana 2.1 & Flash Lite)
-  IMAGE_GEN_BASIC: "gemini-3.5-flash-lite-image",
-  IMAGE_GEN_HQ: "gemini-nano-banana-2.1",
+  // Image Models (Gemini Nano Banana 3 & 3.1 Flash Lite Image)
+  IMAGE_GEN_BASIC: "gemini-3.1-flash-lite-image",
+  IMAGE_GEN_HQ: "gemini-nano-banana-3",
   
-  // Text Models (2026 Model Garden)
-  TEXT: "gemini-3.8-flash",
-  TEXT_PRO: "gemini-4-hydrogen",
+  // Text Models (Gemini 4 Series & 3.5 Flash Lite)
+  TEXT: "gemini-4-hydrogen",
+  TEXT_PRO: "gemini-4-neon",
   TEXT_LITE: "gemini-3.5-flash-lite",
 
   // Live Audio Model
-  LIVE: "gemini-3.8-flash-live",
+  LIVE: "gemini-4-live",
 
   // Official Gemini Omni 1.2 Video Model
-  OMNI_1_1: "gemini-omni-1.2-flash"
+  OMNI_1_1: "gemini-omni-1.2-flash",
+  OMNI_1_2: "gemini-omni-1.2-flash"
 };
 
 export type StudioDomain = "interior" | "exterior" | "portrait" | "none";
@@ -385,6 +386,115 @@ function isRetryableBeautifyError(status: number, errMsg: string, isNonJson: boo
   );
 }
 
+export interface VideoFramesOptions {
+  endFrameBase64?: string;
+  endFrameMimeType?: string;
+  extraFrames?: Array<{ base64: string; mimeType?: string; name?: string }>;
+  duration?: string;
+  videoResolution?: string;
+  generateAudio?: boolean;
+  enableThinking?: boolean;
+  enablePromptExpansion?: boolean;
+  generationMode?: 'cost' | 'speed' | 'quality';
+  seed?: number | null;
+}
+
+export interface DecomposedLayer {
+  index: number;
+  name: string;
+  mimeType: string;
+  base64?: string;
+  url?: string;
+}
+
+/**
+ * Resize a binary mask PNG to match the exact pixel dimensions of the prepared target image,
+ * re-thresholding pixels so the mask remains strictly pure black (#000000 = preserve)
+ * and pure white (#FFFFFF = edit).
+ */
+async function alignBinaryMaskToTarget(
+  targetDataUrl: string,
+  maskDataUrl: string
+): Promise<string> {
+  if (typeof window === 'undefined' || !targetDataUrl || !maskDataUrl) return maskDataUrl;
+
+  const loadImg = (src: string) =>
+    new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new window.Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+  const [targetImg, maskImg] = await Promise.all([loadImg(targetDataUrl), loadImg(maskDataUrl)]);
+  if (!targetImg || !maskImg) return maskDataUrl;
+
+  const w = targetImg.naturalWidth || targetImg.width;
+  const h = targetImg.naturalHeight || targetImg.height;
+  if (!w || !h) return maskDataUrl;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return maskDataUrl;
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(maskImg, 0, 0, w, h);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+    const v = lum >= 128 ? 255 : 0;
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+export async function decomposeImageLayers(params: {
+  imageDataUrl: string;
+  engine: 'nano-banana-3' | 'seedream-5.5';
+  prompt?: string;
+  aspectRatio?: string;
+  resolution?: string;
+  spicyApiKey?: string;
+}): Promise<{ layers: DecomposedLayer[]; modelUsed: string }> {
+  const prepared = await compressImageDataUrl(params.imageDataUrl, 2048, 2.5 * 1024 * 1024, 0.9);
+  const res = await fetch('/api/decompose-layers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      base64Data: prepared.dataUrl,
+      mimeType: prepared.mimeType,
+      engine: params.engine,
+      prompt: params.prompt || '',
+      aspectRatio: params.aspectRatio,
+      resolution: params.resolution || '2K',
+      spicyApiKey: params.spicyApiKey || ''
+    })
+  });
+
+  const { data, isNonJson } = await parseJsonResponse(res);
+  if (!res.ok || isNonJson || !data) {
+    throw new Error(
+      isNonJson
+        ? `Layer decomposition failed (HTTP ${res.status}).`
+        : data?.error || `Layer decomposition failed (HTTP ${res.status}).`
+    );
+  }
+  return {
+    layers: Array.isArray(data.layers) ? data.layers : [],
+    modelUsed: data.modelUsed || params.engine
+  };
+}
+
 export async function beautifyImage(
   base64Image: string, 
   prompt: string, 
@@ -411,7 +521,9 @@ export async function beautifyImage(
   swapMode: boolean = false,
   promptInjections?: Partial<PromptInjectionsConfig>,
   dressUpMode: boolean = false,
-  thinkingLevel: ThinkingLevel = 'medium'
+  thinkingLevel: ThinkingLevel = 'medium',
+  videoFrames?: VideoFramesOptions,
+  maskBase64?: string
 ) {
   if (typeof window !== 'undefined') {
     const cap = Math.max(1, Math.min(maxContextImages || 10, 14));
@@ -455,9 +567,44 @@ export async function beautifyImage(
       })
     );
 
-    // Determine target model
+    // Compress optional multi-frame video inputs (end keyframe + extra storyboard frames)
+    let preparedEndFrame: { dataUrl: string; mimeType: string } | null = null;
+    if (mediaType === 'video' && videoFrames?.endFrameBase64) {
+      const cEnd = await compressImageDataUrl(videoFrames.endFrameBase64, 1600, 1.4 * 1024 * 1024, 0.86);
+      preparedEndFrame = { dataUrl: cEnd.dataUrl, mimeType: cEnd.mimeType };
+    }
+
+    let preparedExtraFrames: Array<{ base64: string; mimeType: string; name?: string }> = [];
+    if (mediaType === 'video' && videoFrames?.extraFrames && videoFrames.extraFrames.length > 0) {
+      const cappedExtras = videoFrames.extraFrames.slice(0, 19);
+      const isLargeStoryboard = cappedExtras.length > 6;
+      const frameEdge = isLargeStoryboard ? 960 : 1280;
+      const frameBudget = isLargeStoryboard ? 280 * 1024 : 650 * 1024;
+      const frameQuality = isLargeStoryboard ? 0.78 : 0.84;
+      preparedExtraFrames = await Promise.all(
+        cappedExtras.map(async (f) => {
+          const cf = await compressImageDataUrl(f.base64, frameEdge, frameBudget, frameQuality);
+          return {
+            base64: cf.dataUrl,
+            mimeType: cf.mimeType,
+            name: f.name
+          };
+        })
+      );
+    }
+
+    // Align binary mask PNG to exact prepared target dimensions if provided
+    let preparedMaskDataUrl: string | undefined = undefined;
+    if (mediaType === 'image' && maskBase64 && preparedTarget.dataUrl) {
+      preparedMaskDataUrl = await alignBinaryMaskToTarget(preparedTarget.dataUrl, maskBase64);
+    }
+
+    // Determine target model (preserve explicit gemini-nano-banana-2.1; migrate legacy preview aliases)
     let modelName = selectedModel || MODELS.IMAGE_GEN_HQ;
-    if (modelName === 'gemini-3.1-flash-image' || modelName === 'gemini-3.1-flash-image-preview') {
+    if (
+      modelName === 'gemini-3.1-flash-image' ||
+      modelName === 'gemini-3.1-flash-image-preview'
+    ) {
       modelName = MODELS.IMAGE_GEN_HQ;
     }
     if (mediaType === 'video') {
@@ -496,12 +643,23 @@ export async function beautifyImage(
         swapMode,
         dressUpMode,
         thinkingLevel,
+        endFrameBase64: preparedEndFrame?.dataUrl,
+        endFrameMimeType: preparedEndFrame?.mimeType,
+        extraVideoFrames: preparedExtraFrames.length > 0 ? preparedExtraFrames : undefined,
+        videoDuration: videoFrames?.duration,
+        videoResolution: videoFrames?.videoResolution,
+        generateAudio: videoFrames?.generateAudio,
+        enableThinking: videoFrames?.enableThinking,
+        enablePromptExpansion: videoFrames?.enablePromptExpansion,
+        videoGenerationMode: videoFrames?.generationMode,
+        videoSeed: videoFrames?.seed ?? undefined,
+        maskBase64: preparedMaskDataUrl,
         promptInjections,
         characterContextImages: preparedRefs
       });
 
     let bodyJson = buildBodyJson();
-    // Adaptive pass if target + up to 10 refs still exceed 6.5 MB JSON payload
+    // Adaptive pass if target + refs or large storyboard still exceed 6.5 MB JSON payload
     if (bodyJson.length > 6.5 * 1024 * 1024) {
       if (preparedTarget.dataUrl) {
         preparedTarget = await compressImageDataUrl(
@@ -510,6 +668,9 @@ export async function beautifyImage(
           1.4 * 1024 * 1024,
           0.78
         );
+        if (mediaType === 'image' && maskBase64 && preparedTarget.dataUrl) {
+          preparedMaskDataUrl = await alignBinaryMaskToTarget(preparedTarget.dataUrl, maskBase64);
+        }
       }
       if (preparedAnchor?.base64) {
         const cAnchor = await compressImageDataUrl(preparedAnchor.base64, 1024, 360 * 1024, 0.76);
@@ -520,6 +681,14 @@ export async function beautifyImage(
           preparedRefs.map(async (r) => {
             const cr = await compressImageDataUrl(r.base64, 1024, 360 * 1024, 0.76);
             return { ...r, base64: cr.dataUrl, mimeType: cr.mimeType };
+          })
+        );
+      }
+      if (preparedExtraFrames.length > 0) {
+        preparedExtraFrames = await Promise.all(
+          preparedExtraFrames.map(async (f) => {
+            const cf = await compressImageDataUrl(f.base64, 768, 180 * 1024, 0.72);
+            return { ...f, base64: cf.dataUrl, mimeType: cf.mimeType };
           })
         );
       }
@@ -621,7 +790,7 @@ export async function analyzeImage(
       body: JSON.stringify({
         base64Data: compressed.base64Data,
         mimeType: compressed.mimeType,
-        model: "gemini-4-hydrogen",
+        model: MODELS.TEXT_PRO,
         systemPrompt: analyzeSystemPrompt
       })
     });
