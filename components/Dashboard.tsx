@@ -23,8 +23,12 @@ import { WardrobeDressUpWorkspace } from '@/components/workspace/WardrobeDressUp
 import { MatrixWorkspace } from '@/components/workspace/MatrixWorkspace';
 import { VideoWorkspace } from '@/components/workspace/VideoWorkspace';
 import { useREBE } from '@/hooks/useREBE';
+import { useInterfaceDensity } from '@/hooks/useInterfaceDensity';
 
 export default function Dashboard() {
+  // View preference, deliberately separate from the engine config.
+  const { density, toggleDensity } = useInterfaceDensity();
+
   const {
     images,
     setImages,
@@ -221,6 +225,8 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FA]">
       <AppHeader
+        density={density}
+        onToggleDensity={toggleDensity}
         user={user}
         isAuthLoading={isAuthLoading}
         workspaceMode={workspaceMode}

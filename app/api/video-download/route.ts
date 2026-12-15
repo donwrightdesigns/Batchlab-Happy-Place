@@ -1,7 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireUser } from "@/lib/api-guard";
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 120;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "polling", cost: 2 });
+    if (!guard.ok) return guard.response;
+
     const { uri } = await req.json();
 
     if (!process.env.GEMINI_API_KEY) {

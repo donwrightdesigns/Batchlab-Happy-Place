@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { MODELS } from '@/lib/gemini';
 
+import { authorizedFetch } from '@/lib/api-client';
+
 interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -85,7 +87,7 @@ export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch
 
     try {
       // Proxy through server endpoint /api/chat
-      const res = await fetch('/api/chat', {
+      const res = await authorizedFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -165,9 +167,14 @@ export default function Chatbot({ uploadedImages, onUpdatePrompt, onProcessBatch
   return (
     <>
       {/* Floating Toggle Button */}
+      {/* Icon-only, so it carries no text node to name it. */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="fixed bottom-20 right-3 lg:bottom-6 lg:right-6 w-11 h-11 lg:w-14 lg:h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform z-40"
+        aria-label={isOpen ? 'Close photo consultant' : 'Open photo consultant'}
+        aria-expanded={isOpen}
+        title={isOpen ? 'Close photo consultant' : 'Open photo consultant'}
+        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-3 lg:bottom-6 lg:right-6 w-11 h-11 lg:w-14 lg:h-14 rounded-full bg-accent text-white shadow-lg flex items-center justify-center hover:scale-105 transition-transform z-40"
       >
         {isOpen ? <X size={20} /> : <MessageSquare size={20} />}
       </button>

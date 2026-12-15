@@ -15,7 +15,6 @@ import {
   Loader2 
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import JSZip from 'jszip';
 import {
   extensionFromMime,
   resolveMediaBlob,
@@ -119,6 +118,8 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
     setExportProgress('Scanning...');
     const logId = addNetworkLog('ZIP Export', 'Collecting full-resolution edits from history & local cache...');
     try {
+      // Lazy: jszip is only needed when exporting.
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const seenIds = new Set<string>();
       const localEntries = await getAllLocalImageDataEntries();

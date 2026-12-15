@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/api-guard";
 import { fetchSpicyModelsLive } from "@/lib/spicy-server";
 import { MODEL_CAPABILITY_MATRIX } from "@/lib/spicy";
 
 export const dynamic = 'force-dynamic';
 
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 30;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "text", cost: 1 });
+    if (!guard.ok) return guard.response;
+
     const body = await req.json().catch(() => ({}));
     const live = await fetchSpicyModelsLive(body.apiKey);
 

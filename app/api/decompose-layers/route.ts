@@ -1,5 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/api-guard";
 import { decomposeSpicyLayers } from "@/lib/spicy-server";
 
 // Dedicated v1beta client for Nano Banana 3 multi-layer decomposition
@@ -31,8 +32,16 @@ const ALLOWED_GEMINI_RATIOS = new Set([
   "8:1"
 ]);
 
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 180;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "generation", cost: 3 });
+    if (!guard.ok) return guard.response;
+
     const {
       base64Data,
       mimeType = "image/jpeg",

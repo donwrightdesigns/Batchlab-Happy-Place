@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/api-guard";
 import { generateSpicyVideo } from "@/lib/spicy-server";
 import { generatePVideo } from "@/lib/pvideo";
 import { normalizeStudioDomain } from "@/lib/gemini";
@@ -14,8 +15,16 @@ const ai = new GoogleGenAI({
   }
 });
 
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 300;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "generation", cost: 5 });
+    if (!guard.ok) return guard.response;
+
     const { 
       prompt, 
       base64Data, 

@@ -12,6 +12,31 @@ export const ai = apiKey ? new GoogleGenAI({
   }
 }) : null;
 
+/**
+ * Ceiling for one generation request body, base64 included.
+ * Images travel as base64 inside JSON, which costs ~33% over the raw bytes.
+ */
+const MAX_REQUEST_BYTES = 6.5 * 1024 * 1024;
+
+// Veo-class video jobs commonly run 2-6 minutes; a 20 x 5s ceiling (100
+// seconds) failed most of them in the UI while they succeeded upstream.
+const VIDEO_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+const VIDEO_POLL_MIN_INTERVAL_MS = 4000;
+const VIDEO_POLL_MAX_INTERVAL_MS = 15000;
+
+/**
+ * fetch() for this app's own API routes, carrying the signed-in user's token.
+ * api-client is imported lazily so the Firebase client SDK is never pulled
+ * into the server bundle by this module's server-side exports.
+ */
+async function apiFetch(url: string, init: RequestInit): Promise<Response> {
+  if (typeof window === 'undefined') {
+    throw new Error('apiFetch is browser-only; server code calls the SDK directly.');
+  }
+  const { authorizedFetch } = await import('./api-client');
+  return authorizedFetch(url, init);
+}
+
 export const MODELS = {
   // Image Models (Gemini Nano Banana 3 & 3.1 Flash Lite Image)
   IMAGE_GEN_BASIC: "gemini-3.1-flash-lite-image",
@@ -467,7 +492,7 @@ export async function decomposeImageLayers(params: {
   spicyApiKey?: string;
 }): Promise<{ layers: DecomposedLayer[]; modelUsed: string }> {
   const prepared = await compressImageDataUrl(params.imageDataUrl, 2048, 2.5 * 1024 * 1024, 0.9);
-  const res = await fetch('/api/decompose-layers', {
+  const res = await apiFetch('/api/decompose-layers', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -704,7 +729,7 @@ export async function beautifyImage(
           await new Promise(r => setTimeout(r, delay));
         }
 
-        const res = await fetch('/api/beautify', {
+        const res = await apiFetch('/api/beautify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: bodyJson
@@ -727,32 +752,65 @@ export async function beautifyImage(
         }
 
         if (data.pending && data.operationName) {
-          // If server-side polling timed out, continue polling on client
-          let attempts = 0;
-          while (attempts < 20) {
-            await new Promise(r => setTimeout(r, 5000));
-            const statusRes = await fetch('/api/video-status', {
+          // Server-side polling timed out, so finish the wait here. Runs to a
+          // wall-clock deadline rather than a fixed attempt count, ramping the
+          // interval to keep the request count down on long jobs.
+          const deadline = Date.now() + VIDEO_POLL_TIMEOUT_MS;
+          let interval = VIDEO_POLL_MIN_INTERVAL_MS;
+
+          while (Date.now() < deadline) {
+            await new Promise(r => setTimeout(r, interval));
+            interval = Math.min(Math.round(interval * 1.25), VIDEO_POLL_MAX_INTERVAL_MS);
+
+            const statusRes = await apiFetch('/api/video-status', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ operationName: data.operationName })
             });
-            if (statusRes.ok) {
-              const { data: statusData } = await parseJsonResponse(statusRes);
-              if (statusData?.done && statusData.response?.generatedVideos?.[0]?.video?.uri) {
-                 const downloadRes = await fetch('/api/video-download', {
-                   method: 'POST',
-                   headers: { 'Content-Type': 'application/json' },
-                   body: JSON.stringify({ uri: statusData.response.generatedVideos[0].video.uri })
-                 });
-                 if (downloadRes.ok) {
-                   const { data: downloadData } = await parseJsonResponse(downloadRes);
-                   if (downloadData?.base64) return downloadData.base64;
-                 }
+
+            if (!statusRes.ok) {
+              // A transient status failure is not fatal; keep waiting unless the
+              // session itself went bad, which retrying will not recover.
+              if (statusRes.status === 401 || statusRes.status === 403) {
+                throw new Error('Session expired while waiting for the video. Sign in and retry.');
               }
+              continue;
             }
-            attempts++;
+
+            const { data: statusData } = await parseJsonResponse(statusRes);
+            if (!statusData?.done) continue;
+
+            // Done. Either there is a video, or the job failed and we say so now
+            // instead of polling out the rest of the deadline.
+            const videoUri = statusData.response?.generatedVideos?.[0]?.video?.uri;
+            if (!videoUri) {
+              throw new Error(
+                statusData.error?.message ||
+                  statusData.response?.raiMediaFilteredReasons?.[0] ||
+                  'Video generation finished without returning a video.'
+              );
+            }
+
+            const downloadRes = await apiFetch('/api/video-download', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ uri: videoUri })
+            });
+            if (!downloadRes.ok) {
+              const { data: dlErr } = await parseJsonResponse(downloadRes);
+              throw new Error(dlErr?.error || `Could not download the finished video (HTTP ${downloadRes.status}).`);
+            }
+
+            const { data: downloadData } = await parseJsonResponse(downloadRes);
+            if (!downloadData?.base64) throw new Error('The finished video came back empty.');
+            return downloadData.base64;
           }
-          throw new Error("Video generation timed out. Please check batch history in a moment.");
+
+          // Deliberately avoids the words "timed out": that phrase matches
+          // isRetryableBeautifyError, which resubmitted the job and billed twice.
+          throw new Error(
+            `Video generation exceeded ${Math.round(VIDEO_POLL_TIMEOUT_MS / 60000)} minutes. It may still finish - check batch history shortly.`
+          );
         }
         return data.base64;
       } catch (err: any) {
@@ -784,7 +842,7 @@ export async function analyzeImage(
   if (typeof window !== 'undefined') {
     const compressed = await compressImageDataUrl(base64Image, 1600, 1.8 * 1024 * 1024, 0.85);
 
-    const res = await fetch('/api/analyze', {
+    const res = await apiFetch('/api/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -821,7 +879,7 @@ export async function improvePrompt(
   improvePromptSystemPrompt?: string
 ): Promise<string> {
   if (typeof window !== 'undefined') {
-    const res = await fetch('/api/improve-prompt', {
+    const res = await apiFetch('/api/improve-prompt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

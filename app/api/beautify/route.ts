@@ -1,5 +1,6 @@
 import { GoogleGenAI, ImageReferenceType } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { requireUser } from "@/lib/api-guard";
 import { 
   isSpicyModel,
   isSpicyT2IModel, 
@@ -69,8 +70,16 @@ function resolveSpicyHttpStatus(statusCode?: number, errorMessage?: string): num
   return 400;
 }
 
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 300;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "generation", cost: 3 });
+    if (!guard.ok) return guard.response;
+
     const { 
       base64Data, 
       mimeType, 

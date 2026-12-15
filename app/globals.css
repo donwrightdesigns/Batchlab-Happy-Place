@@ -57,3 +57,69 @@
 ::-webkit-scrollbar-thumb {
   @apply bg-gray-300 rounded-full hover:bg-gray-400 transition-colors;
 }
+/*
+ * Gallery tiles.
+ *
+ * content-visibility lets the browser skip layout, paint and style work for
+ * tiles scrolled out of view, which is most of them once a batch passes ~30
+ * images. contain-intrinsic-size: auto <length> makes it reuse each tile's last
+ * measured height and fall back to the length before it has been seen, so the
+ * scrollbar stays stable instead of jumping as tiles are skipped and restored.
+ *
+ * This buys most of what a windowing library would, with no dependency and no
+ * change to the markup. Browsers without support simply ignore both lines.
+ */
+.gallery-tile {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+}
+
+/*
+ * Media grids.
+ *
+ * Breakpoint column counts (grid-cols-2 ... 2xl:grid-cols-5) stop adapting past
+ * the largest breakpoint, so on a 2560px monitor five columns meant ~430px
+ * tiles. auto-fill + minmax derives the column count from the space actually
+ * available, which also covers the collapsible sidebar: collapsing it reflows
+ * the grid instead of leaving the same five stretched columns.
+ *
+ * --tile-min and --tile-gap come from the density classes below, so one
+ * user-facing setting retunes every grid at once.
+ */
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile-min, 170px), 1fr));
+  gap: var(--tile-gap, 1rem);
+}
+
+/* Two columns stay readable on the narrowest phones. */
+@media (max-width: 400px) {
+  .media-grid {
+    grid-template-columns: repeat(auto-fill, minmax(var(--tile-min-mobile, 140px), 1fr));
+  }
+}
+
+/*
+ * Interface density. Set on <html> so it reaches every grid and rail at once.
+ * Comfortable is the previous sizing; compact trades tile size for how much of
+ * a batch you can see without scrolling, which is the common ask on a large
+ * display. Mobile keeps larger touch targets in both modes.
+ */
+html[data-density='comfortable'] {
+  --tile-min: 190px;
+  --tile-min-mobile: 145px;
+  --tile-gap: 1.25rem;
+  --rail-width: 20rem;
+}
+
+html[data-density='compact'] {
+  --tile-min: 136px;
+  --tile-min-mobile: 130px;
+  --tile-gap: 0.65rem;
+  --rail-width: 17rem;
+}
+
+/* The control rail follows the same setting. */
+.control-rail {
+  width: var(--rail-width, 20rem);
+}

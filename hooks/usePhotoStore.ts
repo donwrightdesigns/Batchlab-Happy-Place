@@ -32,13 +32,11 @@ import {
   Batch
 } from '@/lib/memory';
 import { User } from '@/firebase';
-import JSZip from 'jszip';
 import {
   extensionFromMime,
   resolveMediaBlob,
   triggerBlobDownload
 } from '@/lib/download';
-import * as piexif from 'piexifjs';
 import { NetworkLogEntry } from './useUserSync';
 import { WorkspaceMode } from './useEngineConfig';
 
@@ -219,6 +217,29 @@ interface UsePhotoStoreDeps {
   userLogs?: NetworkLogEntry[];
 }
 
+/**
+ * Object URLs are held by the document until explicitly revoked. In a 50-image
+ * batch the originals alone are hundreds of MB, so every path that drops an
+ * image must release its URLs. Only blob: handles need releasing.
+ */
+function revokeIfBlob(url?: string | null) {
+  if (url && url.startsWith('blob:')) {
+    try { URL.revokeObjectURL(url); } catch { /* already revoked */ }
+  }
+}
+
+/** Releases every blob URL an image holds, deduped so shared handles go once. */
+function revokeImageUrls(images: ImageFile[]) {
+  const seen = new Set<string>();
+  const drop = (url?: string) => {
+    if (url && url.startsWith('blob:') && !seen.has(url)) { seen.add(url); revokeIfBlob(url); }
+  };
+  for (const img of images) {
+    drop(img.preview); drop(img.resultPreview);
+    for (const v of img.versions || []) drop(v.url);
+  }
+}
+
 export function usePhotoStore(deps: UsePhotoStoreDeps) {
   const {
     workspaceMode,
@@ -302,6 +323,15 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   const activeWorkersRef = useRef<number>(0);
   const batchSessionsRef = useRef<Map<string, Batch>>(new Map());
   const batchMutexRef = useRef<Promise<void>>(Promise.resolve());
+
+  /**
+   * Always points at the newest runQueue. A worker's `finally` used to re-enter
+   * through the copy captured when that worker started, so every continuation
+   * in a long batch ran against the configuration live when the batch began:
+   * concurrency changes did nothing until the queue drained, and signing in
+   * mid-batch left `user` null, so nothing after that point synced.
+   */
+  const runQueueRef = useRef<() => void>(() => {});
 
   const startBatchSession = useCallback(
     (opts: {
@@ -575,9 +605,9 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
   const removeImage = useCallback(
     (id: string) => {
       const imgToRemove = imagesRef.current.find((img) => img.id === id);
-      if (imgToRemove?.resultPreview) {
-        URL.revokeObjectURL(imgToRemove.resultPreview);
-      }
+      // Previously only resultPreview was released, so the far larger original
+      // upload blob leaked on every removal.
+      if (imgToRemove) revokeImageUrls([imgToRemove]);
       setImages((prev) => prev.filter((img) => img.id !== id));
       if (selectedImage?.id === id) setSelectedImage(null);
     },
@@ -761,6 +791,10 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
           let finalResult = result;
           if (base64 && currentJob.mediaType === 'image') {
             try {
+              // Lazily imported so piexifjs stays out of the initial bundle.
+              // It is CommonJS, so normalize the interop shape.
+              const piexifMod: any = await import('piexifjs');
+              const piexif = piexifMod.default ?? piexifMod;
               const exifObj = piexif.load(base64);
               const exifStr = piexif.dump(exifObj);
               finalResult = piexif.insert(exifStr, result);
@@ -879,7 +913,7 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
           );
         } finally {
           activeWorkersRef.current--;
-          runQueue();
+          runQueueRef.current();
         }
       })(job);
     }
@@ -914,14 +948,20 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     appendToBatchSession
   ]);
 
+  // Refresh on every commit so in-flight workers re-enter the current version.
+  // Without this the ref keeps its no-op initial value and the queue never runs.
+  useEffect(() => {
+    runQueueRef.current = runQueue;
+  });
+
   const enqueueJobs = useCallback(
     (jobs: QueueJob[]) => {
       if (jobs.length === 0) return;
       queueRef.current.push(...jobs);
       setTotalToProcess((prev) => prev + jobs.length);
-      runQueue();
+      runQueueRef.current();
     },
-    [runQueue]
+    []
   );
 
   const buildRefAnchorParam = useCallback((): ReferenceAnchor | null => {
@@ -1992,9 +2032,9 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     isQueuePausedRef.current = next;
     setIsQueuePaused(next);
     if (!next) {
-      runQueue();
+      runQueueRef.current();
     }
-  }, [runQueue]);
+  }, []);
 
   const cancelAllQueuedTasks = useCallback(() => {
     const queuedCount = queueRef.current.length;
@@ -2039,6 +2079,8 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     );
 
     try {
+      // Lazy: jszip is only needed when exporting.
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const usedNames = new Set<string>();
       let addedCount = 0;
@@ -2159,6 +2201,8 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
 
   const downloadBatch = useCallback(
     async (batch: Batch) => {
+      // Lazy: jszip is only needed when exporting.
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const logId = addNetworkLog(
         'Batch Download',
