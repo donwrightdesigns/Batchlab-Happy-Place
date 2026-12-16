@@ -28,6 +28,11 @@ service firebase.storage {
     match /users/{userId}/enhancements/{itemId}/{fileName} {
       allow read: if isOwner(userId);
 
+      // Note: Storage rules cannot count a user's existing objects, so this
+      // bounds any single upload but not total consumption. A signed-in user
+      // can still accumulate storage indefinitely. Enforce a real quota with a
+      // scheduled Cloud Function or lifecycle rule on the bucket if that
+      // matters commercially.
       allow write: if isOwner(userId)
                    && isValidId(itemId)
                    && isAllowedMedia()

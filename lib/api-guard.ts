@@ -74,10 +74,11 @@ export async function requireUser(
         )
       };
     }
-    // Dev mode: still rate limit, bucketed by client address.
-    const forwarded = req.headers.get('x-forwarded-for') || '';
-    const addr = forwarded.split(',')[0].trim() || 'local';
-    user = { uid: `anon:${addr}` };
+    // Dev mode: still rate limited, but x-forwarded-for is set by the client
+    // and trivially rotated, so per-address buckets are not a real control.
+    // Everything unauthenticated therefore shares one bucket: the limit holds
+    // even when the header is spoofed.
+    user = { uid: 'anon:shared' };
   }
 
   const limit = checkRateLimit(`${options.tier}:${user.uid}`, rule, cost);

@@ -30,9 +30,19 @@ export interface RateLimitResult {
 
 /** Generation is billable and slow; text helpers are cheap. */
 export const RATE_LIMITS = {
-  generation: { windowMs: 60_000, maxCost: 30 } satisfies RateLimitRule,
-  text: { windowMs: 60_000, maxCost: 60 } satisfies RateLimitRule,
-  polling: { windowMs: 60_000, maxCost: 240 } satisfies RateLimitRule
+  /**
+   * Sized for this app's actual workload, not a generic API.
+   *
+   * A batch of 50 images at concurrency 3 is an ordinary session here, so a
+   * budget that allowed only ten generations a minute turned the limiter into
+   * an outage for the primary use case. The ceiling exists to bound runaway
+   * spend - a loop, a stuck retry, a stolen token - not to pace normal work,
+   * so it sits far above what a human batch produces and well below what an
+   * abusive client would.
+   */
+  generation: { windowMs: 60_000, maxCost: 600 } satisfies RateLimitRule,
+  text: { windowMs: 60_000, maxCost: 120 } satisfies RateLimitRule,
+  polling: { windowMs: 60_000, maxCost: 600 } satisfies RateLimitRule
 };
 
 function sweep(now: number) {

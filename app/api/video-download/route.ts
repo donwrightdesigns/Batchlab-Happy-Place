@@ -21,7 +21,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "URI is required" }, { status: 400 });
     }
 
-    const videoRes = await fetch(uri, {
+    // The request below attaches the server's Gemini API key. Without this
+    // check any caller could pass their own URL and have the key delivered to
+    // them, so the destination is pinned to Google's own hosts over TLS.
+    let parsed: URL;
+    try {
+      parsed = new URL(String(uri));
+    } catch {
+      return NextResponse.json({ error: "Malformed URI" }, { status: 400 });
+    }
+    const hostAllowed =
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'generativelanguage.googleapis.com' ||
+        parsed.hostname.endsWith('.googleapis.com') ||
+        parsed.hostname.endsWith('.google.com'));
+    if (!hostAllowed) {
+      return NextResponse.json(
+        { error: "Refusing to fetch media from a non-Google host." },
+        { status: 400 }
+      );
+    }
+
+    const videoRes = await fetch(parsed.toString(), {
       headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || "" }
     });
 

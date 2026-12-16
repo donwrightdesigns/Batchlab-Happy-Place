@@ -92,10 +92,15 @@
   gap: var(--tile-gap, 1rem);
 }
 
-/* Two columns stay readable on the narrowest phones. */
-@media (max-width: 400px) {
+/*
+ * Narrow phones: pin to two columns outright rather than relying on a minmax
+ * floor. With padding and gap subtracted, a 320-360px viewport left less than
+ * 2 x 140px of usable track, so auto-fill collapsed those devices to a single
+ * column. Two columns is the intended floor, so state it.
+ */
+@media (max-width: 420px) {
   .media-grid {
-    grid-template-columns: repeat(auto-fill, minmax(var(--tile-min-mobile, 140px), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

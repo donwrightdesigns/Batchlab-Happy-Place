@@ -606,8 +606,28 @@ export function usePhotoStore(deps: UsePhotoStoreDeps) {
     (id: string) => {
       const imgToRemove = imagesRef.current.find((img) => img.id === id);
       // Previously only resultPreview was released, so the far larger original
-      // upload blob leaked on every removal.
-      if (imgToRemove) revokeImageUrls([imgToRemove]);
+      // upload blob leaked on every removal. Matrix outputs can share one
+      // source blob across many tiles, though, so a URL is only released once
+      // no surviving image still points at it - otherwise deleting one tile
+      // blanks its siblings.
+      if (imgToRemove) {
+        const survivors = imagesRef.current.filter((img) => img.id !== id);
+        const stillUsed = new Set<string>();
+        for (const img of survivors) {
+          if (img.preview) stillUsed.add(img.preview);
+          if (img.resultPreview) stillUsed.add(img.resultPreview);
+          for (const v of img.versions || []) if (v.url) stillUsed.add(v.url);
+        }
+        const orphaned: ImageFile = {
+          ...imgToRemove,
+          preview: stillUsed.has(imgToRemove.preview) ? '' : imgToRemove.preview,
+          resultPreview: imgToRemove.resultPreview && stillUsed.has(imgToRemove.resultPreview)
+            ? undefined
+            : imgToRemove.resultPreview,
+          versions: (imgToRemove.versions || []).filter((v) => !stillUsed.has(v.url))
+        };
+        revokeImageUrls([orphaned]);
+      }
       setImages((prev) => prev.filter((img) => img.id !== id));
       if (selectedImage?.id === id) setSelectedImage(null);
     },
