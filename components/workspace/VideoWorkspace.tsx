@@ -1088,7 +1088,7 @@ export const VideoWorkspace: React.FC<VideoWorkspaceProps> = ({
                         if (endFrameId === img.id) setEndFrameId(null);
                         setExtraFrameIds((prev) => prev.filter((x) => x !== img.id));
                       }}
-                      className={`group relative aspect-video bg-white rounded-xl overflow-hidden border transition-all cursor-pointer ${
+                      className={`gallery-tile group relative aspect-video bg-white rounded-xl overflow-hidden border transition-all cursor-pointer ${
                         isStart
                           ? 'ring-2 ring-purple-600 border-purple-600'
                           : isEnd

@@ -1369,7 +1369,7 @@ export const MatrixWorkspace: React.FC<MatrixWorkspaceProps> = ({
                   <div
                     key={img.id}
                     onClick={() => openImageDetail(img)}
-                    className="group relative rounded-xl overflow-hidden border border-gray-200 hover:border-black bg-gray-100 aspect-4/5 flex flex-col justify-between transition-all shadow-xs hover:shadow-md cursor-pointer"
+                    className="gallery-tile group relative rounded-xl overflow-hidden border border-gray-200 hover:border-black bg-gray-100 aspect-4/5 flex flex-col justify-between transition-all shadow-xs hover:shadow-md cursor-pointer"
                   >
                     <img
                       src={displayUrl}

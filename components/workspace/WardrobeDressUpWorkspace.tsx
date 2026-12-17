@@ -797,7 +797,7 @@ export const WardrobeDressUpWorkspace: React.FC<WardrobeDressUpWorkspaceProps> =
                     <motion.div
                       key={img.id}
                       onClick={() => openImageDetail(img)}
-                      className={`group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
+                      className={`gallery-tile group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
                         isSel
                           ? 'ring-2 ring-emerald-500 border-emerald-500'
                           : 'border-border hover:border-gray-400'

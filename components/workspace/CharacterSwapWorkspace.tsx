@@ -760,7 +760,7 @@ export const CharacterSwapWorkspace: React.FC<CharacterSwapWorkspaceProps> = ({
                     <motion.div
                       key={img.id}
                       onClick={() => openImageDetail(img)}
-                      className={`group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
+                      className={`gallery-tile group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
                         isSel
                           ? 'ring-2 ring-amber-400 border-amber-400'
                           : 'border-border hover:border-gray-400'

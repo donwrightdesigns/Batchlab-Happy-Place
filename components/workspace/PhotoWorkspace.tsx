@@ -739,7 +739,7 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
                     key={img.id}
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className={`group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
+                    className={`gallery-tile group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
                       selectedImageIds.includes(img.id)
                         ? 'ring-2 ring-black border-black'
                         : 'border-border hover:border-gray-400'
