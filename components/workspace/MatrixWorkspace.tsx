@@ -1202,6 +1202,8 @@ export const MatrixWorkspace: React.FC<MatrixWorkspaceProps> = ({
                 >
                   <img
                     src={scene.preview}
+                    loading="lazy"
+                    decoding="async"
                     alt={scene.title}
                     className="w-full h-full object-cover"
                   />
@@ -1360,17 +1362,19 @@ export const MatrixWorkspace: React.FC<MatrixWorkspaceProps> = ({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3.5">
+            <div className="media-grid">
               {matrixOutputImages.map((img) => {
                 const displayUrl = img.resultPreview || img.result || img.preview;
                 return (
                   <div
                     key={img.id}
                     onClick={() => openImageDetail(img)}
-                    className="group relative rounded-xl overflow-hidden border border-gray-200 hover:border-black bg-gray-100 aspect-4/5 flex flex-col justify-between transition-all shadow-xs hover:shadow-md cursor-pointer"
+                    className="gallery-tile group relative rounded-xl overflow-hidden border border-gray-200 hover:border-black bg-gray-100 aspect-4/5 flex flex-col justify-between transition-all shadow-xs hover:shadow-md cursor-pointer"
                   >
                     <img
                       src={displayUrl}
+                      loading="lazy"
+                      decoding="async"
                       alt={img.title || 'Matrix output'}
                       className={`w-full h-full object-cover transition-all duration-300 ${
                         img.status === 'processing' || img.status === 'queued'

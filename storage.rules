@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// Companion to firestore.rules for the Firebase Storage bucket.
+//
+// lib/memory.ts uploads full-resolution media to
+//   users/{userId}/enhancements/{itemId}/{kind}.{ext}
+// via uploadFullMediaToBucket(). No rules file existed for that bucket, so
+// uploads were running against whatever default the project had — review the
+// limits below against your own quotas before deploying.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isAllowedMedia() {
+      return request.resource.contentType.matches('image/.*')
+          || request.resource.contentType.matches('video/.*');
+    }
+
+    // Mirrors the 128-char bound firestore.rules puts on document ids.
+    function isValidId(id) {
+      return id.size() > 0 && id.size() <= 128;
+    }
+
+    match /users/{userId}/enhancements/{itemId}/{fileName} {
+      allow read: if isOwner(userId);
+
+      // Note: Storage rules cannot count a user's existing objects, so this
+      // bounds any single upload but not total consumption. A signed-in user
+      // can still accumulate storage indefinitely. Enforce a real quota with a
+      // scheduled Cloud Function or lifecycle rule on the bucket if that
+      // matters commercially.
+      allow write: if isOwner(userId)
+                   && isValidId(itemId)
+                   && isAllowedMedia()
+                   // 64 MB ceiling: well above a 4K still, below a runaway upload.
+                   && request.resource.size < 64 * 1024 * 1024;
+
+      allow delete: if isOwner(userId);
+    }
+
+    // No public or cross-user objects exist in this application.
+    match /{allOther=**} {
+      allow read, write: if false;
+    }
+  }
+}

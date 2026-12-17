@@ -3,7 +3,10 @@ import type {NextConfig} from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   eslint: {
-    ignoreDuringBuilds: true,
+    // Lint is clean (0 errors), so builds gate on it. Warnings still do not
+    // fail a build - only errors do - so the 27 no-img-element notices on the
+    // blob:-URL previews stay advisory.
+    ignoreDuringBuilds: false,
   },
   typescript: {
     ignoreBuildErrors: false,

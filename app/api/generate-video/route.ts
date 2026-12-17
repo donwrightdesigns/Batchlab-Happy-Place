@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
 
+import { requireUser } from "@/lib/api-guard";
 const ai = new GoogleGenAI({ 
   apiKey: process.env.GEMINI_API_KEY || "",
   httpOptions: {
@@ -10,8 +11,16 @@ const ai = new GoogleGenAI({
   }
 });
 
+// Pin an explicit budget so the platform default timeout does not cut the
+// upstream call short while it is still billing.
+export const maxDuration = 300;
+export const runtime = 'nodejs';
+
 export async function POST(req: NextRequest) {
   try {
+    const guard = await requireUser(req, { tier: "generation", cost: 5 });
+    if (!guard.ok) return guard.response;
+
     const { prompt, base64Data, mimeType, resolution, aspectRatio, videoModel = 'omni' } = await req.json();
 
     if (!process.env.GEMINI_API_KEY) {

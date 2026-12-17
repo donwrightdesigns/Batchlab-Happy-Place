@@ -510,7 +510,7 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
   );
 
   return (
-    <main className="flex-1 flex flex-col lg:flex-row overflow-hidden pb-20 lg:pb-0">
+    <main className="flex-1 flex flex-col lg:flex-row overflow-hidden pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0">
       <input
         ref={filePickerRef}
         type="file"
@@ -527,7 +527,7 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
 
       {/* Desktop Left Sidebar (collapsible for full-width gallery focus) */}
       {!desktopSidebarCollapsed && (
-        <aside className="hidden lg:flex w-80 border-r border-border bg-white p-5 flex-col overflow-y-auto shrink-0">
+        <aside className="hidden lg:flex control-rail border-r border-border bg-white p-5 flex-col overflow-y-auto shrink-0">
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-border">
             <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">
               Retouch Controls
@@ -733,14 +733,13 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
             </div>
 
             <div className="flex-1 p-3 sm:p-6 overflow-y-auto custom-scrollbar">
-              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-5">
+              <div className="media-grid">
                 {filteredImages.map((img) => (
                   <motion.div
                     key={img.id}
-                    layout
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className={`group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
+                    className={`gallery-tile group relative aspect-[4/3] bg-white rounded-2xl overflow-hidden border transition-all cursor-pointer ${
                       selectedImageIds.includes(img.id)
                         ? 'ring-2 ring-black border-black'
                         : 'border-border hover:border-gray-400'
@@ -749,6 +748,8 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
                   >
                     <img
                       src={img.resultPreview || img.preview}
+                      loading="lazy"
+                      decoding="async"
                       alt={img.title || img.file.name}
                       className={`w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 ${
                         !img.resultPreview ? 'opacity-90 group-hover:opacity-100' : ''
@@ -903,7 +904,7 @@ export const PhotoWorkspace: React.FC<PhotoWorkspaceProps> = ({
       </div>
 
       {/* MOBILE STICKY BOTTOM COMMAND DOCK (Thumb-Zone Ergonomics) */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-border px-3 py-2 flex items-center gap-2 shadow-lg">
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-border px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-2 shadow-lg">
         <button
           type="button"
           onClick={() => setIsControlsModalOpen(true)}

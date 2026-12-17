@@ -29,7 +29,6 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import ReactMarkdown from 'react-markdown';
-import JSZip from 'jszip';
 import { BeforeAfterSlider } from './before-after-slider';
 import { MaskCanvasOverlay, type MaskCanvasHandle } from './MaskCanvasOverlay';
 import { decomposeImageLayers, type DecomposedLayer } from '@/lib/gemini';
@@ -375,6 +374,8 @@ export const ImageDetailModal: React.FC<ImageDetailModalProps> = ({
     setIsZippingLayers(true);
     try {
       const { resolveMediaBlob, extensionFromMime } = await import('@/lib/download');
+      // Lazy: jszip is only needed when exporting.
+      const { default: JSZip } = await import('jszip');
       const zip = new JSZip();
       const baseName = (selectedImage.file?.name || 'image').split('.')[0].replace(/[^\w.-]/g, '_');
       for (const layer of activeDecomposedLayers) {

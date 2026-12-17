@@ -2,6 +2,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  LayoutGrid,
+  Rows3,
   History,
   Settings,
   Download,
@@ -23,6 +25,10 @@ import { User } from 'firebase/auth';
 import type { WorkspaceMode } from '@/hooks/useREBE';
 
 interface AppHeaderProps {
+  /** Interface density: 'comfortable' or 'compact'. */
+  density?: string;
+  /** Flips between the two densities. */
+  onToggleDensity?: () => void;
   user: User | null;
   isAuthLoading: boolean;
   workspaceMode?: WorkspaceMode;
@@ -60,6 +66,8 @@ interface AppHeaderProps {
 }
 
 export const AppHeader: React.FC<AppHeaderProps> = ({
+  density,
+  onToggleDensity,
   user,
   isAuthLoading,
   workspaceMode = 'photo',
@@ -148,6 +156,48 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     }
   ];
 
+  /**
+   * The switcher needs ~420px of content. Below md the right-hand toolbar is
+   * shrink-0 and consumed the row, squeezing this nav to ~36px - scrollable in
+   * principle, unusable in practice, with four of five modes unreachable on a
+   * phone. So: inline from md up, own full-width row below that.
+   */
+  const workspaceSwitcher = setWorkspaceMode ? (
+    <nav
+      aria-label="Workspace Modes"
+      className="flex items-center bg-zinc-900 p-0.5 sm:p-1 rounded-xl border border-white/10 overflow-x-auto no-scrollbar w-full md:w-auto"
+    >
+      {workspaceTabs.map((tab) => {
+        const isActive = workspaceMode === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setWorkspaceMode(tab.id)}
+            aria-current={isActive ? 'page' : undefined}
+            className={`flex-1 md:flex-none justify-center px-2 sm:px-3 min-h-[36px] py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              isActive
+                ? tab.id === 'swap'
+                  ? 'bg-amber-400 text-black'
+                  : tab.id === 'dressup'
+                    ? 'bg-emerald-400 text-black'
+                    : tab.id === 'matrix'
+                      ? 'bg-cyan-400 text-black'
+                      : tab.id === 'video'
+                        ? 'bg-purple-600 text-white'
+                        : 'bg-white text-black'
+                : 'text-gray-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            {tab.icon}
+            <span className="hidden 2xl:inline">{tab.label}</span>
+            <span className="2xl:hidden">{tab.shortLabel}</span>
+          </button>
+        );
+      })}
+    </nav>
+  ) : null;
+
   return (
     <>
       {isQuotaExceeded && showQuotaBanner && (
@@ -202,41 +252,8 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
               </div>
             </div>
 
-            {/* Dedicated Workspace Mode Switcher */}
-            {setWorkspaceMode && (
-              <nav
-                aria-label="Workspace Modes"
-                className="flex items-center bg-zinc-900 p-0.5 sm:p-1 rounded-xl border border-white/10 overflow-x-auto no-scrollbar max-w-full"
-              >
-                {workspaceTabs.map((tab) => {
-                  const isActive = workspaceMode === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setWorkspaceMode(tab.id)}
-                      className={`px-2 sm:px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                        isActive
-                          ? tab.id === 'swap'
-                            ? 'bg-amber-400 text-black'
-                            : tab.id === 'dressup'
-                              ? 'bg-emerald-400 text-black'
-                              : tab.id === 'matrix'
-                                ? 'bg-cyan-400 text-black'
-                                : tab.id === 'video'
-                                  ? 'bg-purple-600 text-white'
-                                  : 'bg-white text-black'
-                          : 'text-gray-400 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      {tab.icon}
-                      <span className="hidden 2xl:inline">{tab.label}</span>
-                      <span className="2xl:hidden">{tab.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-            )}
+            {/* Inline from md up, where there is room beside the toolbar. */}
+            <div className="hidden md:flex min-w-0">{workspaceSwitcher}</div>
           </div>
 
           {/* Right Action Toolbar (Icon-only at rest, expands label on hover) */}
@@ -345,6 +362,21 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 History
               </span>
             </button>
+
+            {onToggleDensity && (
+              <button
+                type="button"
+                onClick={onToggleDensity}
+                className="group px-2.5 py-1.5 flex items-center text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all border cursor-pointer bg-white/10 hover:bg-white/20 text-white border-white/10"
+                title={density === 'compact' ? 'Compact layout - switch to roomy' : 'Roomy layout - switch to compact'}
+                aria-pressed={density === 'compact'}
+              >
+                {density === 'compact' ? <Rows3 className="w-3.5 h-3.5 shrink-0" /> : <LayoutGrid className="w-3.5 h-3.5 shrink-0" />}
+                <span className="max-w-0 overflow-hidden opacity-0 group-hover:max-w-[85px] group-hover:opacity-100 group-hover:ml-1.5 transition-all duration-200 whitespace-nowrap">
+                  {density === 'compact' ? 'Compact' : 'Roomy'}
+                </span>
+              </button>
+            )}
 
             <button
               onClick={() => setShowSettingsDrawer(!showSettingsDrawer)}
@@ -493,6 +525,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Below md the switcher gets the full header width to itself. */}
+        {workspaceSwitcher && <div className="md:hidden">{workspaceSwitcher}</div>}
       </header>
     </>
   );

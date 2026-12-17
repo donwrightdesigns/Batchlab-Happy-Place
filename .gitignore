@@ -1,7 +1,24 @@
+# Dependencies
 node_modules/
+
+# Next.js build output
 .next/
+out/
+build/
+
+# TypeScript incremental build cache (generated; was previously tracked)
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+
+# Test coverage
 coverage/
-.DS_Store
-*.log
+
+# Secrets. .env.example is the documented template and is intentionally kept.
 .env*
 !.env.example
+
+# Logs and editor/OS noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -1,4 +1,4 @@
-import type {Metadata} from 'next';
+import type {Metadata, Viewport} from 'next';
 import { Inter, Space_Grotesk } from 'next/font/google';
 import './globals.css'; // Global styles
 
@@ -11,6 +11,18 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
   variable: '--font-display',
 });
+
+/**
+ * viewport-fit=cover is what makes env(safe-area-inset-*) resolve to real
+ * values; without it the fixed bottom docks sit under the iPhone home
+ * indicator. Pinch-zoom is deliberately left enabled.
+ */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#000000'
+};
 
 export const metadata: Metadata = {
   title: 'BatchLab Photo Engine',

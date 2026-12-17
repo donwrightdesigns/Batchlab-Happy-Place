@@ -21,6 +21,8 @@ import {
 import ReactMarkdown from 'react-markdown';
 import { StudioDomain, normalizeStudioDomain } from '@/lib/gemini';
 
+import { authorizedFetch } from '@/lib/api-client';
+
 export interface DirectorTrigger {
   type: 'plate' | 'video';
   label: string;
@@ -263,7 +265,7 @@ export const DirectorPanel: React.FC<DirectorPanelProps> = ({
     setIsLoading(true);
 
     try {
-      const res = await fetch('/api/director', {
+      const res = await authorizedFetch('/api/director', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { ImageModelOption, ImageAspectRatio } from '@/lib/gemini';
 
+import { authorizedFetch } from '@/lib/api-client';
+
 export interface ParsedPromptItem {
   id: string;
   title: string;
@@ -144,7 +146,7 @@ export const BatchPromptModal: React.FC<BatchPromptModalProps> = ({
     setParseError(null);
 
     try {
-      const res = await fetch('/api/parse-prompts', {
+      const res = await authorizedFetch('/api/parse-prompts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
