@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { extractBearerToken, verifyFirebaseIdToken, type VerifiedUser } from './auth-server';
 import { checkRateLimit, RATE_LIMITS, type RateLimitRule } from './rate-limit';
+import { checkAllowlist, parseAllowedEmails } from './allowlist';
 
 /**
  * Gate for every billable API route.
@@ -36,11 +37,47 @@ function unauthenticatedAccessAllowed(): boolean {
     warnedAboutOpenAccess = true;
     console.warn(
       '[batchlab] BATCHLAB_ALLOW_UNAUTHENTICATED=true - /api routes are accepting ' +
-        'unauthenticated calls and are rate limited by IP only. Safe while the ' +
-        'deployment URL is private; unset this before sharing or publishing.'
+        'unauthenticated calls, which share one rate-limit bucket and skip the ' +
+        'account allowlist. Safe while the deployment URL is private; unset ' +
+        'this before sharing or publishing.'
     );
   }
   return allowed;
+}
+
+/**
+ * Optional allowlist of the accounts permitted to spend this project's API
+ * keys, as a comma-separated BATCHLAB_ALLOWED_EMAILS. The matching itself
+ * lives in ./allowlist so it can be tested directly; this wrapper only reads
+ * the environment and turns a refusal into a response.
+ */
+let warnedAboutOpenAllowlist = false;
+
+/** Returns a 403 response when this user is not on the allowlist, else null. */
+function allowlistDenial(user: VerifiedUser): NextResponse | null {
+  const allowed = parseAllowedEmails(process.env.BATCHLAB_ALLOWED_EMAILS);
+  const verdict = checkAllowlist(user, allowed);
+
+  if (verdict.allowed) {
+    if (verdict.reason === 'no-allowlist-configured' && !warnedAboutOpenAllowlist) {
+      warnedAboutOpenAllowlist = true;
+      console.warn(
+        '[batchlab] BATCHLAB_ALLOWED_EMAILS is unset - any account that can ' +
+          'sign in to this Firebase project may spend its API keys. Set it to ' +
+          'a comma-separated list of the addresses you want to admit.'
+      );
+    }
+    return null;
+  }
+
+  // One message for every rejection: which condition failed is not the
+  // caller's business, and saying so would confirm whether an address is on
+  // the list. The reason is logged instead, where the operator can see it.
+  console.warn(`[batchlab] Rejected account ${user.uid}: ${verdict.reason}`);
+  return NextResponse.json(
+    { error: 'This account is not permitted to use this deployment.' },
+    { status: 403 }
+  );
 }
 
 export async function requireUser(
@@ -78,7 +115,10 @@ export async function requireUser(
     // and trivially rotated, so per-address buckets are not a real control.
     // Everything unauthenticated therefore shares one bucket: the limit holds
     // even when the header is spoofed.
-    user = { uid: 'anon:shared' };
+    user = { uid: 'anon:shared', emailVerified: false };
+  } else {
+    const denial = allowlistDenial(user);
+    if (denial) return { ok: false, response: denial };
   }
 
   const limit = checkRateLimit(`${options.tier}:${user.uid}`, rule, cost);

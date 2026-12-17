@@ -18,6 +18,7 @@ const CERT_URL =
 export interface VerifiedUser {
   uid: string;
   email?: string;
+  emailVerified: boolean;
 }
 
 let certCache: { certs: Record<string, string>; expiresAt: number } | null = null;
@@ -71,6 +72,7 @@ export async function verifyFirebaseIdToken(
     iat?: number;
     auth_time?: number;
     email?: string;
+    email_verified?: boolean;
   };
   try {
     header = JSON.parse(base64UrlDecode(headerB64).toString('utf8'));
@@ -109,7 +111,11 @@ export async function verifyFirebaseIdToken(
   const valid = verifier.verify(cert, base64UrlDecode(signatureB64));
   if (!valid) return null;
 
-  return { uid: payload.sub, email: payload.email };
+  return {
+    uid: payload.sub,
+    email: payload.email,
+    emailVerified: payload.email_verified === true
+  };
 }
 
 export function extractBearerToken(req: Request): string | null {
